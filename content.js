@@ -13,6 +13,7 @@ const CONTENT = {
   announcement: {
     id: 'garden-2',
     text: '✨ New: design your own butterfly!',
+    opens: 'butterfly', // where tapping it goes: 'butterfly' or 'garden'
   },
 
   // Two cocoons in her garden that hatch into baby butterflies.
@@ -24,7 +25,7 @@ const CONTENT = {
     wordsToHatch: 5,
     babyColors: ['blue', 'pink'],
     words: ['BABY', 'SISTER', 'BROTHER', 'TWINS', 'FAMILY', 'LOVE'],
-    announcement: { id: 'nest-1', text: '🐛 Something new is in your garden!' },
+    announcement: { id: 'nest-1', text: '🐛 Something new is in your garden!', opens: 'garden' },
   },
 
   splash: 'images/splash-screen.webp',

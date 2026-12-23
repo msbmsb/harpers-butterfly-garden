@@ -327,7 +327,10 @@ body {
 
 /* "New!" ribbon on the splash screen */
 .new-ribbon {
-  padding: 6px 18px;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 10px 20px;
   border-radius: 999px;
   background: linear-gradient(135deg, #ffe066, #ff9ad5);
   color: #4a1a7a;

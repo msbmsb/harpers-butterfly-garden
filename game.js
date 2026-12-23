@@ -1579,7 +1579,8 @@ function drawButterflyOn(g, x, y, rotation, wingScale, wingPhase, renderScale = 
   let topFill = P.top;
   let bottomFill = P.bottom;
   if (P.rainbow || P.top === 'rainbow' || P.bottom === 'rainbow') {
-    const rb = g.createLinearGradient(-40, -26, 40, 26);
+    // Spans one wing: the other is its mirror image.
+    const rb = g.createLinearGradient(6, -24, 30, 16);
     ['#ff5d7a', '#ffa23a', '#ffe45e', '#5ddc7a', '#4aaeff', '#a67bff'].forEach((c, i) => rb.addColorStop(i / 5, c));
     if (P.rainbow || P.top === 'rainbow') topFill = rb;
     if (P.rainbow || P.bottom === 'rainbow') bottomFill = rb;
@@ -2096,6 +2097,14 @@ function drawGarden(dt) {
 
 gardenBtn.addEventListener('click', () => {
   if (gameState === 'playing' || gameState === 'won') openGarden();
+});
+
+newRibbon.addEventListener('click', () => {
+  const opens = currentAnnouncement()?.opens;
+  primeAudio();
+  markAnnouncementSeen();
+  if (opens === 'garden') openGarden();
+  else openStudio();
 });
 
 gardenOpenBtn.addEventListener('click', () => {
