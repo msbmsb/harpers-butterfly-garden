@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Harper's Butterfly Garden</title>
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#6a0dad" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
 
   <!-- iOS home screen support -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Butterfly Garden" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
@@ -31,43 +33,47 @@
 
       <!-- Top bar -->
       <div id="top-bar">
-        <div id="progress-tracker">
-          <span class="tracker-letter" data-index="0">H</span>
-          <span class="tracker-letter" data-index="1">A</span>
-          <span class="tracker-letter" data-index="2">R</span>
-          <span class="tracker-letter" data-index="3">P</span>
-          <span class="tracker-letter" data-index="4">E</span>
-          <span class="tracker-letter" data-index="5">R</span>
-        </div>
+        <div id="progress-tracker"></div>
         <div id="top-controls">
-          <button id="mute-btn" title="Mute / Unmute">🔊</button>
-          <button id="restart-btn" title="Restart">↺</button>
+          <button id="mute-btn" title="Sound on / off" aria-label="Sound on or off">🔊</button>
+          <button id="garden-btn" title="My Garden" aria-label="My Garden">🌸</button>
+          <button id="restart-btn" title="Hold to start a new word" aria-label="Hold to start a new word">↺</button>
         </div>
       </div>
+
+      <!-- Scene name, fades out shortly after a level starts -->
+      <div id="scene-banner"></div>
 
       <!-- Toast message -->
       <div id="toast"></div>
 
+      <!-- Harper's Garden screen (drawn on the canvas, labels live here) -->
+      <div id="garden-ui" class="hidden">
+        <div id="garden-header">
+          <button id="garden-back-btn" class="pill-btn" aria-label="Back">‹ Back</button>
+          <div id="garden-title">Harper’s Garden</div>
+          <div id="garden-count"></div>
+        </div>
+        <div id="garden-legend"></div>
+        <div id="garden-empty" class="hidden">
+          Your garden is waiting to bloom.<br>
+          Play a level to unlock your first garden surprise!
+        </div>
+      </div>
+
     </div><!-- /#ui-layer -->
 
-    <!-- Welcome Screen Overlay
-    <div id="welcome-overlay" class="overlay">
-      <div class="overlay-box">
-        <h1 class="title">🦋 Harper's<br>Butterfly Garden</h1>
-        <p class="subtitle">Help your butterfly collect all the letters<br>to spell <strong>HARPER</strong>!</p>
-        <button id="start-btn" class="big-btn">Start Playing!</button>
-      </div>
-    </div>
-    -->
-    
     <!-- Splash Screen Overlay -->
     <div id="welcome-overlay" class="overlay splash-overlay" aria-label="Harper's Butterfly Garden start screen">
-       <div class="button-row">
-         <div class="button-group">
-           <button id="start-btn" class="big-btn">Start Playing!</button>
-           <button id="tutorial-btn" class="big-btn secondary-btn">How to Play</button>
-         </div>
-         <div class="made-by">Made with love by Uncle Mitchell 💛</div>
+      <div class="button-row">
+        <div id="new-ribbon" class="new-ribbon hidden"></div>
+        <button id="start-btn" class="big-btn">Start Playing!</button>
+        <div class="button-group">
+          <button id="garden-open-btn" class="big-btn secondary-btn">My Garden</button>
+          <button id="studio-open-btn" class="big-btn secondary-btn">My Butterfly</button>
+          <button id="tutorial-btn" class="big-btn secondary-btn">How to Play</button>
+        </div>
+        <div class="made-by">Made with love by Uncle Mitchell 💛</div>
       </div>
     </div>
 
@@ -80,25 +86,51 @@
     <div id="win-overlay" class="overlay hidden">
       <div class="overlay-box win-box">
         <div id="win-title">🦋 H A R P E R 🦋</div>
-        <p class="win-message">Amazing job, Harper!<br>You collected all the letters! 🌸</p>
-        <button id="play-again-btn" class="big-btn">Play Again!</button>
+        <p class="win-message">Amazing job, Harper!</p>
+        <p id="nest-note" class="nest-note hidden"></p>
+        <div id="reward-card" class="reward-card">
+          <div id="reward-caption" class="reward-caption"></div>
+          <div id="reward-icon" class="reward-icon"></div>
+          <div id="reward-name" class="reward-name"></div>
+          <div id="reward-desc" class="reward-desc"></div>
+        </div>
+        <div class="button-group stacked">
+          <button id="continue-btn" class="big-btn">Continue</button>
+          <button id="win-garden-btn" class="big-btn secondary-btn">See My Garden</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Design Your Butterfly -->
+    <div id="studio-overlay" class="overlay hidden">
+      <div class="overlay-box studio-box">
+        <h2>My Butterfly</h2>
+        <canvas id="studio-preview" width="360" height="360" aria-label="Your butterfly"></canvas>
+        <div id="studio-rows"></div>
+        <div class="button-group">
+          <button id="studio-surprise-btn" class="big-btn secondary-btn">🎲 Surprise me</button>
+          <button id="studio-done-btn" class="big-btn">Done!</button>
+        </div>
       </div>
     </div>
 
     <div id="tutorial-overlay" class="overlay hidden">
-  <div class="overlay-box">
-    <h2>How to Play 🦋</h2>
-    <p>
-      Tap anywhere or drag your finger to guide your butterfly.<br><br>
-      Collect the glowing letters to spell the word at the top left.<br><br>
-      Watch for fun surprises along the way!
-    </p>
-    <button id="close-tutorial-btn" class="big-btn">Got it!</button>
-  </div>
-</div>
+      <div class="overlay-box">
+        <h2>How to Play 🦋</h2>
+        <p>
+          Tap anywhere or drag your finger to guide your butterfly.<br><br>
+          Collect the glowing letters to spell the word at the top.<br><br>
+          Every word you finish adds a new surprise to your garden!
+        </p>
+        <button id="close-tutorial-btn" class="big-btn">Got it!</button>
+      </div>
+    </div>
 
   </div><!-- /#game-shell -->
 
+  <script src="content.js"></script>
+  <script src="studio.js"></script>
+  <script src="nest.js"></script>
   <script src="game.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

@@ -1,5 +1,6 @@
 /* ============================================================
    Harper's Butterfly Garden — Game Logic
+   Scenes, words, rewards and music live in content.js.
    ============================================================ */
 
 'use strict';
@@ -8,95 +9,129 @@
 const canvas = document.getElementById('game-canvas');
 const ctx    = canvas.getContext('2d');
 
-// ── Virtual Game Size (fixed world) ─────────────────────────
-const GAME_WIDTH = 1000;
-const GAME_HEIGHT = 700;
+// Everything is drawn in CSS pixels (W x H). The canvas itself is
+// bigger by the screen's pixel density (dpr) so it stays sharp on
+// retina tablets and phones.
+let W = 0;
+let H = 0;
+let dpr = 1;
 
-let scale = 1;
+// Makes the butterfly and letters a little bigger on large screens.
+let sizeScale = 1;
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function shuffle(arr) {
+  // Fisher-Yates
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 // ── DOM refs ────────────────────────────────────────────────
+const shell              = document.getElementById('game-shell');
 const welcomeOverlay     = document.getElementById('welcome-overlay');
 const winOverlay         = document.getElementById('win-overlay');
 const instructionOverlay = document.getElementById('instruction-overlay');
 const startBtn           = document.getElementById('start-btn');
-const playAgainBtn       = document.getElementById('play-again-btn');
+const continueBtn        = document.getElementById('continue-btn');
+const winGardenBtn       = document.getElementById('win-garden-btn');
+const gardenOpenBtn      = document.getElementById('garden-open-btn');
+const gardenBtn          = document.getElementById('garden-btn');
+const gardenBackBtn      = document.getElementById('garden-back-btn');
 const muteBtn            = document.getElementById('mute-btn');
 const restartBtn         = document.getElementById('restart-btn');
 const toast              = document.getElementById('toast');
-//const trackerLetters     = document.querySelectorAll('.tracker-letter');
-let trackerLetters = document.querySelectorAll('.tracker-letter');
+const topBar             = document.getElementById('top-bar');
+const sceneBanner        = document.getElementById('scene-banner');
+const newRibbon          = document.getElementById('new-ribbon');
+const progressTracker    = document.getElementById('progress-tracker');
+const winTitle           = document.getElementById('win-title');
+const tutorialBtn        = document.getElementById('tutorial-btn');
+const tutorialOverlay    = document.getElementById('tutorial-overlay');
+const closeTutorialBtn   = document.getElementById('close-tutorial-btn');
+const backgroundLayer    = document.getElementById('background-layer');
+
+let trackerLetters = [];
 
 function refreshTrackerRefs() {
   trackerLetters = document.querySelectorAll('.tracker-letter');
 }
 
-const tutorialBtn = document.getElementById('tutorial-btn');
-const tutorialOverlay = document.getElementById('tutorial-overlay');
-const closeTutorialBtn = document.getElementById('close-tutorial-btn');
+// ── Scenes ──────────────────────────────────────────────────
+const SCENES = CONTENT.scenes;
+let currentScene = SCENES[0];
+let sceneBag = [];
 
+function sceneById(id) {
+  return SCENES.find(s => s.id === id) || null;
+}
 
-// ── Backgrounds ─────────────────────────────────────────────
-const backgroundLayer = document.getElementById('background-layer');
+function setSceneBackground(scene) {
+  backgroundLayer.style.backgroundImage = `url('${scene.bg}')`;
+}
 
-const BACKGROUNDS = [
-  'images/bg-garden-animals.png',
-  'images/bg-garden-gate.png',
-  'images/bg-garden-meadow.png',
-  'images/bg-garden-ocean.png',
-  'images/bg-garden-stream.png'
-];
+// Every scene gets a turn before any repeats, and never twice in a row.
+function pickScene() {
+  if (sceneBag.length === 0) {
+    sceneBag = shuffle([...SCENES]);
+    const last = sceneBag.length - 1;
+    if (sceneBag.length > 1 && sceneBag[last] === currentScene) {
+      [sceneBag[0], sceneBag[last]] = [sceneBag[last], sceneBag[0]];
+    }
+  }
+  return sceneBag.pop();
+}
 
-function setRandomBackground() {
-  const bg = BACKGROUNDS[Math.floor(Math.random() * BACKGROUNDS.length)];
-  backgroundLayer.style.backgroundImage = `url('${bg}')`;
+let sceneBannerTimer = null;
+
+function showSceneBanner(name) {
+  sceneBanner.textContent = name;
+  sceneBanner.classList.add('visible');
+  if (sceneBannerTimer) clearTimeout(sceneBannerTimer);
+  sceneBannerTimer = setTimeout(() => {
+    sceneBanner.classList.remove('visible');
+    sceneBannerTimer = null;
+  }, 3200);
 }
 
 // ── Word System ────────────────────────────────────────────
-const FIRST_WORD = 'HARPER';
-
-const WORDS = [
-  'FLOWER',
-  'GARDEN',
-  'MEADOW',
-  'BUTTERFLY',
-  'SUNSHINE',
-  'RAINBOW',
-  'BLOSSOM',
-  'SPRING',
-  'LADYBUG',
-  'HARPER'
-];
-
-let wordBag = [];
-
-function refillWordBag() {
-  wordBag = [...WORDS];
-
-  // Fisher-Yates shuffle
-  for (let i = wordBag.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [wordBag[i], wordBag[j]] = [wordBag[j], wordBag[i]];
-  }
-}
+const FIRST_WORD = CONTENT.nameWords[0];
 
 let currentWord = FIRST_WORD;
 let hasPlayedOnce = false;
+const wordBags = {}; // one shuffled bag of words per scene
 
-function pickNextWord() {
+// The first game of every launch is Harper's name. After that, words
+// come from the scene's own list (plus her name now and then).
+function pickWord(scene) {
   if (!hasPlayedOnce) {
     hasPlayedOnce = true;
     return FIRST_WORD;
   }
 
-  if (wordBag.length === 0) {
-    refillWordBag();
+  let bag = wordBags[scene.id];
+  if (!bag || bag.length === 0) {
+    const extra = nestActive() ? CONTENT.bigSister.words : [];
+    bag = wordBags[scene.id] = shuffle([...scene.words, ...CONTENT.nameWords, ...extra]);
+    const last = bag.length - 1;
+    if (bag.length > 1 && bag[last] === currentWord) {
+      [bag[0], bag[last]] = [bag[last], bag[0]];
+    }
   }
-
-  return wordBag.pop();
-  //return WORDS[Math.floor(Math.random() * WORDS.length)];
+  return bag.pop();
 }
 
-const progressTracker = document.getElementById('progress-tracker');
+// Shrinks the letter circles so a long word always fits on the screen.
+function fitTracker(count) {
+  const barWidth = topBar.clientWidth || window.innerWidth;
+  const controlsInline = window.innerWidth > 640;
+  const reserved = 28 + 16 + (controlsInline ? 150 : 0) + (count - 1) * 5;
+  const size = clamp(Math.floor((barWidth - reserved) / count), 24, 40);
+  progressTracker.style.setProperty('--tk', size + 'px');
+}
 
 function buildTracker(word) {
   progressTracker.innerHTML = '';
@@ -108,7 +143,8 @@ function buildTracker(word) {
     span.textContent = char;
     progressTracker.appendChild(span);
   });
-    
+
+  fitTracker(word.length);
   refreshTrackerRefs();
 }
 
@@ -121,7 +157,7 @@ closeTutorialBtn.addEventListener('click', () => {
 });
 
 // ── State machine ───────────────────────────────────────────
-// states: 'welcome' | 'playing' | 'won'
+// states: 'welcome' | 'playing' | 'won' | 'garden'
 let gameState = 'welcome';
 
 // ── Power Ups ──────────────────────────────────────────────
@@ -143,14 +179,7 @@ const POWER_UP_TYPES = [
 let powerUpBag = [];
 
 function refillPowerUpBag() {
-  powerUpBag = [...POWER_UP_TYPES,
-               'RAINBOW_TRAIL'];
-
-  // Fisher-Yates shuffle
-  for (let i = powerUpBag.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [powerUpBag[i], powerUpBag[j]] = [powerUpBag[j], powerUpBag[i]];
-  }
+  powerUpBag = shuffle([...POWER_UP_TYPES, 'RAINBOW_TRAIL']);
 }
 
 function getNextPowerUpType() {
@@ -170,12 +199,42 @@ let audioCtx = null;
 let masterGain = null;
 let bgMusic = null;
 let successSound = null;
-const BG_MUSIC_TRACKS = [
-  'sounds/bg-music-1.mp3',
-  'sounds/bg-music-2.mp3',
-  'sounds/bg-music-3.mp3'
-];
+let bgMusicGain = null;   // only used where audio.volume is ignored (iPhone, iPad)
+let successGain = null;
+
+const BG_MUSIC_VOLUME = 0.192;
+const SUCCESS_VOLUME  = 0.2;
+const BG_MUSIC_TRACKS = CONTENT.music;
 let currentBgMusicIndex = Math.floor(Math.random() * BG_MUSIC_TRACKS.length);
+
+// iPhones and iPads ignore audio.volume and always play at full blast.
+// There, send the music through Web Audio so it can be turned down.
+const volumeIsSettable = (() => {
+  try {
+    const probe = new Audio();
+    probe.volume = 0.5;
+    return probe.volume === 0.5;
+  } catch (_) {
+    return true;
+  }
+})();
+const routeViaWebAudio = !volumeIsSettable && /^https?:$/.test(location.protocol);
+
+function attachWebAudioGain(el, volume) {
+  if (!routeViaWebAudio) return null;
+  const ac = ensureAudioContext();
+  if (!ac) return null;
+  try {
+    const source = ac.createMediaElementSource(el);
+    const gain = ac.createGain();
+    gain.gain.value = muted ? 0 : volume;
+    source.connect(gain);
+    gain.connect(ac.destination);
+    return gain;
+  } catch (_) {
+    return null;
+  }
+}
 
 function pickNextBgMusicIndex() {
   if (BG_MUSIC_TRACKS.length <= 1) return 0;
@@ -194,7 +253,7 @@ function setBackgroundMusicTrack(index) {
   currentBgMusicIndex = index;
   bgMusic.src = BG_MUSIC_TRACKS[currentBgMusicIndex];
   bgMusic.load();
-  bgMusic.volume = muted ? 0 : 0.192;
+  syncAudioMute();
 }
 
 function ensureAudioContext() {
@@ -219,6 +278,7 @@ function ensureMediaAudio() {
   if (!bgMusic) {
     bgMusic = new Audio();
     bgMusic.preload = 'auto';
+    bgMusicGain = attachWebAudioGain(bgMusic, BG_MUSIC_VOLUME);
     bgMusic.addEventListener('ended', () => {
       const nextIndex = pickNextBgMusicIndex();
       setBackgroundMusicTrack(nextIndex);
@@ -231,21 +291,29 @@ function ensureMediaAudio() {
   }
 
   if (!successSound) {
-    successSound = new Audio('sounds/success.mp3');
+    successSound = new Audio(CONTENT.successSound);
     successSound.preload = 'auto';
-    successSound.volume = muted ? 0 : 0.2;
+    successGain = attachWebAudioGain(successSound, SUCCESS_VOLUME);
     successSound.addEventListener('ended', () => {
       if (!muted && bgMusic && gameState !== 'welcome') {
         bgMusic.play().catch(() => {});
       }
     });
+    syncAudioMute();
   }
 }
 
 function syncAudioMute() {
   if (masterGain) masterGain.gain.value = muted ? 0 : 0.9;
-  if (bgMusic) bgMusic.volume = muted ? 0 : 0.192;
-  if (successSound) successSound.volume = muted ? 0 : 0.2;
+
+  if (bgMusic) {
+    if (bgMusicGain) bgMusicGain.gain.value = muted ? 0 : BG_MUSIC_VOLUME;
+    else bgMusic.volume = muted ? 0 : BG_MUSIC_VOLUME;
+  }
+  if (successSound) {
+    if (successGain) successGain.gain.value = muted ? 0 : SUCCESS_VOLUME;
+    else successSound.volume = muted ? 0 : SUCCESS_VOLUME;
+  }
 }
 
 function saveMuteState() {
@@ -274,6 +342,17 @@ function primeAudio() {
     bgMusic.play().catch(() => {});
   }
 }
+
+// Quiet the music when the app goes to the background.
+document.addEventListener('visibilitychange', () => {
+  if (!bgMusic) return;
+
+  if (document.hidden) {
+    bgMusic.pause();
+  } else if (!muted && gameState !== 'welcome' && successSound?.paused !== false) {
+    bgMusic.play().catch(() => {});
+  }
+});
 
 function playSuccessSound() {
   if (muted) return;
@@ -346,6 +425,8 @@ function playSurpriseSound() {
 }
 
 // ── Idle Hint ───────────────────────────────────────────────
+// After a quiet moment, one missing letter bounces in the top bar
+// and rings like a bell out in the garden so it is easy to spot.
 const IDLE_HINT_MS = 8000;
 
 let idleHintTimer = null;
@@ -392,12 +473,11 @@ const butterfly = {
   rotation: 0,
 };
 
-// FIX 1 — spring constants for frame-rate-independent physics
+// Spring constants for frame-rate-independent physics
 const SPRING_K    = 60;    // px/s² per px of distance
 const DAMP_PER_S  = 0.001; // fraction of velocity remaining after 1 full second
 
 // ── Demo butterfly (welcome screen animation) ────────────────
-// FIX 2 — butterfly drifts on welcome screen instead of sitting still
 const demo = {
   phase: 0,
   wingPhase: Math.random() * Math.PI * 2,
@@ -405,113 +485,203 @@ const demo = {
 };
 
 // ── Letters ─────────────────────────────────────────────────
-// Positions are fractional (0–1), resolved to canvas px each frame
-/*
-const LETTER_DEFS = [
-  { char: 'H', fx: 0.15, fy: 0.70 },
-  { char: 'A', fx: 0.30, fy: 0.40 },
-  { char: 'R', fx: 0.55, fy: 0.60 },
-  { char: 'P', fx: 0.70, fy: 0.35 },
-  { char: 'E', fx: 0.45, fy: 0.75 },
-  { char: 'R', fx: 0.82, fy: 0.65 },
-];
- */
-
-// ── Letters ─────────────────────────────────────────────────
-// Zones are fractional screen ranges: 0–1 across width/height.
-// Tune these so letters stay in good garden/background areas.
-const LETTER_DEFS = [
-  { char: 'H', zone: { minX: 0.10, maxX: 0.25, minY: 0.58, maxY: 0.78 } },
-  { char: 'A', zone: { minX: 0.24, maxX: 0.40, minY: 0.32, maxY: 0.52 } },
-  { char: 'R', zone: { minX: 0.45, maxX: 0.62, minY: 0.50, maxY: 0.68 } },
-  { char: 'P', zone: { minX: 0.62, maxX: 0.78, minY: 0.28, maxY: 0.48 } },
-  { char: 'E', zone: { minX: 0.34, maxX: 0.54, minY: 0.66, maxY: 0.82 } },
-  { char: 'R', zone: { minX: 0.74, maxX: 0.90, minY: 0.54, maxY: 0.74 } },
-];
-
+// Letters are scattered so they never bunch up, then numbered in reading
+// order (left to right on wide screens, top to bottom on tall ones).
+// Positions are stored as fractions (0–1) so they survive a resize.
 let letters = [];
 
-function pickZoneForIndex(i, total) {
-  // Spread letters across screen horizontally
-  const slice = 1 / total;
+const COLLECT_RADIUS = 55;  // forgiving for small fingers
+const LETTER_RADIUS  = 30;
 
-  return {
-    minX: slice * i + 0.05,
-    maxX: slice * (i + 1) - 0.05,
-    minY: 0.3,
-    maxY: 0.8
-  };
+function letterX(l) { return l.fx * W; }
+function letterY(l) { return l.fy * H; }
+
+function topInset() {
+  const bottom = topBar.getBoundingClientRect().bottom;
+  return bottom > 0 ? bottom : 70;
 }
 
-function generateLetterDefs(word) {
-  return word.split('').map((char, i) => ({
+// "Best candidate" scattering: for each point try several random spots
+// and keep the one farthest from the points already placed.
+function scatterPoints(count, box, sep, avoid, rand = Math.random) {
+  const pts = [];
+  for (let i = 0; i < count; i++) {
+    let best = null;
+    let bestScore = -1;
+
+    for (let k = 0; k < 40; k++) {
+      const p = {
+        x: box.minX + rand() * (box.maxX - box.minX),
+        y: box.minY + rand() * (box.maxY - box.minY),
+      };
+      if (avoid && Math.hypot(p.x - avoid.x, p.y - avoid.y) < avoid.r) continue;
+
+      let nearest = Infinity;
+      for (const q of pts) nearest = Math.min(nearest, Math.hypot(p.x - q.x, p.y - q.y));
+
+      // Anything already far enough apart ties, so layouts stay varied.
+      const score = Math.min(nearest, sep) + rand() * 0.001;
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+
+    pts.push(best || { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 });
+  }
+  return pts;
+}
+
+function placeLetters() {
+  const padX   = Math.max(60, W * 0.07);
+  const minY   = topInset() + 44;
+  const maxY   = H - Math.max(120, H * 0.13);
+  const box    = { minX: padX, maxX: W - padX, minY, maxY: Math.max(minY + 40, maxY) };
+  const sep    = COLLECT_RADIUS * sizeScale * 2.3;
+  const start  = { x: W / 2, y: H / 2, r: COLLECT_RADIUS * sizeScale * 1.8 };
+
+  const pts = scatterPoints(letters.length, box, sep, start);
+  pts.sort(W >= H ? (a, b) => a.x - b.x : (a, b) => a.y - b.y);
+
+  letters.forEach((l, i) => {
+    l.fx = pts[i].x / W;
+    l.fy = pts[i].y / H;
+  });
+}
+
+function initLetters(word, collectedFlags = null) {
+  letters = word.split('').map((char, i) => ({
     char,
     index: i,
-    zone: pickZoneForIndex(i, word.length)
-  }));
-}
-
-function randomInRange(min, max) {
-  return min + Math.random() * (max - min);
-}
-
-function initLetters(word) {
-  const defs = generateLetterDefs(word);
-
-  letters = defs.map((def, i) => ({
-    char: def.char,
-    index: i,
-    fx: randomInRange(def.zone.minX, def.zone.maxX),
-    fy: randomInRange(def.zone.minY, def.zone.maxY),
-    collected: false,
+    fx: 0.5,
+    fy: 0.5,
+    collected: !!(collectedFlags && collectedFlags[i]),
     glowPhase: Math.random() * Math.PI * 2,
   }));
 
-  // rebuild tracker DOM + cache references again
+  // Build the tracker first: its height decides where letters may go.
   buildTracker(word);
-  refreshTrackerRefs();
+  letters.forEach((l, i) => {
+    if (l.collected) trackerLetters[i].classList.add('collected');
+  });
+
+  placeLetters();
 }
 
-function letterX(l) { return l.fx * canvas.width;  }
-function letterY(l) { return l.fy * canvas.height; }
-
-const COLLECT_RADIUS = 55;  // forgiving for small fingers
-
-// ── FIX 3 — localStorage progress persistence ────────────────
-const SAVE_KEY = 'harpers-garden-v1';
+// ── Saved progress ───────────────────────────────────────────
+// The level save remembers the word, the scene and which letters are
+// found, so closing the app mid-word picks up exactly where it left off.
+const LEVEL_SAVE_KEY = 'harpers-garden-level-v2';
+const OLD_SAVE_KEY   = 'harpers-garden-v1'; // from before words were saved
 
 function saveProgress() {
   try {
-    const collected = letters.map(l => l.collected);
-    localStorage.setItem(SAVE_KEY, JSON.stringify(collected));
+    localStorage.setItem(LEVEL_SAVE_KEY, JSON.stringify({
+      word: currentWord,
+      sceneId: currentScene.id,
+      collected: letters.map(l => l.collected),
+    }));
   } catch (_) { /* storage blocked — ignore */ }
 }
 
-function loadProgress() {
+function readSavedLevel() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return;
+    const raw = localStorage.getItem(LEVEL_SAVE_KEY);
+    if (!raw) return null;
     const saved = JSON.parse(raw);
-    if (!Array.isArray(saved) || saved.length !== currentWord.length) return;
-    saved.forEach((collected, i) => {
-      if (collected) {
-        letters[i].collected = true;
-        trackerLetters[i].classList.add('collected');
-      }
-    });
-    // If the previous session was a completed game, wipe it and start fresh —
-    // showing the win screen immediately on Start would be confusing for a child
-    if (letters.every(l => l.collected)) {
-      clearProgress();
-      currentWord = pickNextWord();
-      initLetters(currentWord);
-      trackerLetters.forEach(el => el.classList.remove('collected'));
-    }
-  } catch (_) { /* corrupted save — ignore */ }
+    if (!saved || typeof saved.word !== 'string' || !/^[A-Z]{2,12}$/.test(saved.word)) return null;
+    if (!Array.isArray(saved.collected) || saved.collected.length !== saved.word.length) return null;
+    if (saved.collected.every(Boolean)) return null; // a finished word never resumes
+    return saved;
+  } catch (_) {
+    return null;
+  }
 }
 
 function clearProgress() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+  try {
+    localStorage.removeItem(LEVEL_SAVE_KEY);
+    localStorage.removeItem(OLD_SAVE_KEY);
+  } catch (_) {}
+}
+
+// ── Rewards ──────────────────────────────────────────────────
+const REWARD_SAVE_KEY = 'harpers-garden-rewards-v1';
+const REWARD_ORDER = ['butterfly', 'flower', 'animal', 'treasure'];
+
+let rewardState = { unlockedRewardIds: [], wordsCompleted: 0 };
+let justUnlockedId = null;
+
+function rewardById(id) {
+  return CONTENT.rewards.find(r => r.id === id) || null;
+}
+
+function loadRewards() {
+  try {
+    const raw = localStorage.getItem(REWARD_SAVE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    const ids = Array.isArray(saved?.unlockedRewardIds) ? saved.unlockedRewardIds : [];
+    rewardState.unlockedRewardIds = [...new Set(ids)].filter(id => rewardById(id));
+    rewardState.wordsCompleted = Number.isFinite(saved?.wordsCompleted) ? saved.wordsCompleted : 0;
+  } catch (_) { /* corrupted save — start fresh */ }
+}
+
+function saveRewards() {
+  try {
+    localStorage.setItem(REWARD_SAVE_KEY, JSON.stringify(rewardState));
+  } catch (_) {}
+}
+
+// One new garden item per finished word. Categories take turns so the
+// garden fills out evenly, and nothing repeats until everything is found.
+function unlockNextReward() {
+  const locked = CONTENT.rewards.filter(r => !rewardState.unlockedRewardIds.includes(r.id));
+  const turn = rewardState.wordsCompleted;
+  rewardState.wordsCompleted += 1;
+
+  if (locked.length === 0) {
+    saveRewards();
+    return { reward: null };
+  }
+
+  let pool = [];
+  for (let i = 0; i < REWARD_ORDER.length && pool.length === 0; i++) {
+    const category = REWARD_ORDER[(turn + i) % REWARD_ORDER.length];
+    pool = locked.filter(r => r.category === category);
+  }
+  if (pool.length === 0) pool = locked;
+
+  const reward = pool[Math.floor(Math.random() * pool.length)];
+  rewardState.unlockedRewardIds.push(reward.id);
+  justUnlockedId = reward.id;
+  saveRewards();
+  return { reward };
+}
+
+// ── "New!" ribbon on the splash screen ───────────────────────
+const SEEN_KEY = 'harpers-garden-seen-v1';
+
+// The nest has its own "New!" message, which takes over once it is on.
+function currentAnnouncement() {
+  return nestActive() ? CONTENT.bigSister.announcement : CONTENT.announcement;
+}
+
+function refreshRibbon() {
+  const note = currentAnnouncement();
+  let seen = null;
+  try { seen = localStorage.getItem(SEEN_KEY); } catch (_) {}
+
+  if (note && seen !== note.id) {
+    newRibbon.textContent = note.text;
+    newRibbon.classList.remove('hidden');
+  } else {
+    newRibbon.classList.add('hidden');
+  }
+}
+
+function markAnnouncementSeen() {
+  const note = currentAnnouncement();
+  if (!note) return;
+  try { localStorage.setItem(SEEN_KEY, note.id); } catch (_) {}
+  newRibbon.classList.add('hidden');
 }
 
 // ── Particles ───────────────────────────────────────────────
@@ -539,8 +709,9 @@ function spawnBurst(x, y, count = 20) {
   }
 }
 
-function spawnTrail(x, y) {
-  if (Math.random() > 0.4) return;
+// dt keeps the trail the same thickness on 60 Hz and 120 Hz screens.
+function spawnTrail(x, y, dt = 1 / 60) {
+  if (Math.random() > Math.min(1, 0.6 * dt * 60)) return;
   particles.push({
     x: x + (Math.random() - 0.5) * 14,
     y: y + (Math.random() - 0.5) * 14,
@@ -560,7 +731,7 @@ function spawnPetalBurst() {
     const side = Math.random() > 0.5 ? 1 : -1;
 
     particles.push({
-      x: canvas.width * (0.1 + Math.random() * 0.8),
+      x: W * (0.1 + Math.random() * 0.8),
       y: -30 - Math.random() * 120,
       vx: (Math.random() - 0.5) * 90 + side * 25,
       vy: 50 + Math.random() * 170,
@@ -583,24 +754,25 @@ function updateParticles(dt) {
   }
 }
 
-function spawnRainbowTrailBurst(x, y) {
-  const colors = ['#ff4d6d', '#ff9f1c', '#ffe45e', '#4cd964', '#3fa7ff', '#9b5cff'];
+const RAINBOW_COLORS = ['#ff4d6d', '#ff9f1c', '#ffe45e', '#4cd964', '#3fa7ff', '#9b5cff'];
+const RAINBOW_PER_SECOND = 240;
+let rainbowAcc = 0;
+let rainbowColorIndex = 0;
 
-  for (let i = 0; i < 7; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const drift = 20 + Math.random() * 35;
+function spawnRainbowParticle(x, y) {
+  const angle = Math.random() * Math.PI * 2;
+  const drift = 20 + Math.random() * 35;
 
-    rainbowTrail.push({
-      x: x + (Math.random() - 0.5) * 24,
-      y: y + (Math.random() - 0.5) * 24,
-      vx: Math.cos(angle) * drift,
-      vy: Math.sin(angle) * drift - 12,
-      life: 1,
-      maxLife: 0.55 + Math.random() * 0.45,
-      color: colors[i % colors.length],
-      size: 6 + Math.random() * 8,
-    });
-  }
+  rainbowTrail.push({
+    x: x + (Math.random() - 0.5) * 24,
+    y: y + (Math.random() - 0.5) * 24,
+    vx: Math.cos(angle) * drift,
+    vy: Math.sin(angle) * drift - 12,
+    life: 1,
+    maxLife: 0.55 + Math.random() * 0.45,
+    color: RAINBOW_COLORS[rainbowColorIndex++ % RAINBOW_COLORS.length],
+    size: 6 + Math.random() * 8,
+  });
 }
 
 function updateRainbowTrail(dt) {
@@ -615,20 +787,24 @@ function updateRainbowTrail(dt) {
   }
 }
 
+// A wide faint circle under a bright one gives the glow without the
+// cost of a blur on every particle.
 function drawRainbowTrail() {
   for (const p of rainbowTrail) {
     const alpha = Math.max(0, p.life);
-
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.9;
     ctx.fillStyle = p.color;
-    ctx.shadowColor = p.color;
-    ctx.shadowBlur = 10;
+
+    ctx.globalAlpha = alpha * 0.25;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * alpha * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = alpha * 0.9;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 function initFlowerBloom() {
@@ -638,8 +814,8 @@ function initFlowerBloom() {
 
   for (let i = 0; i < count; i++) {
     flowerBlooms.push({
-      x: canvas.width * (0.08 + Math.random() * 0.84),
-      y: canvas.height * (0.18 + Math.random() * 0.68),
+      x: W * (0.08 + Math.random() * 0.84),
+      y: H * (0.18 + Math.random() * 0.68),
       size: 24 + Math.random() * 26,
       color: petalColors[Math.floor(Math.random() * petalColors.length)],
       centerColor: Math.random() > 0.5 ? '#fff3a6' : '#ffe066',
@@ -710,8 +886,8 @@ function initSparkleStorm() {
 
   for (let i = 0; i < 150; i++) {
     sparkleStorm.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
+      x: Math.random() * W,
+      y: Math.random() * H,
       vx: (Math.random() - 0.5) * 20,
       vy: -6 + Math.random() * 12,
       size: 5 + Math.random() * 9,
@@ -729,8 +905,8 @@ function updateSparkleStorm(dt) {
   if (activePowerUp === 'SPARKLE_STORM' && sparkleStorm.length < 110) {
     for (let i = 0; i < 8; i++) {
       sparkleStorm.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
+        x: Math.random() * W,
+        y: Math.random() * H,
         vx: (Math.random() - 0.5) * 20,
         vy: -6 + Math.random() * 12,
         size: 5 + Math.random() * 9,
@@ -751,31 +927,34 @@ function updateSparkleStorm(dt) {
 }
 
 function drawSparkleStorm() {
+  ctx.lineWidth = 2;
   for (const s of sparkleStorm) {
     const appear = Math.min(1, s.life / 0.35);
     const disappear = Math.min(1, Math.max(0, (s.maxLife - s.life) / 0.7));
     const alpha = Math.min(appear, disappear) * (0.5 + (Math.sin(s.twinkle) + 1) * 0.25);
     if (alpha <= 0) continue;
 
-    ctx.save();
-    ctx.translate(s.x, s.y);
+    // soft glow, then the star on top
+    ctx.fillStyle = s.color;
+    ctx.globalAlpha = alpha * 0.3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = s.color;
-    ctx.shadowBlur = 10;
     ctx.beginPath();
-    ctx.moveTo(-s.size, 0);
-    ctx.lineTo(s.size, 0);
-    ctx.moveTo(0, -s.size);
-    ctx.lineTo(0, s.size);
-    ctx.moveTo(-s.size * 0.6, -s.size * 0.6);
-    ctx.lineTo(s.size * 0.6, s.size * 0.6);
-    ctx.moveTo(s.size * 0.6, -s.size * 0.6);
-    ctx.lineTo(-s.size * 0.6, s.size * 0.6);
+    ctx.moveTo(s.x - s.size, s.y);
+    ctx.lineTo(s.x + s.size, s.y);
+    ctx.moveTo(s.x, s.y - s.size);
+    ctx.lineTo(s.x, s.y + s.size);
+    ctx.moveTo(s.x - s.size * 0.6, s.y - s.size * 0.6);
+    ctx.lineTo(s.x + s.size * 0.6, s.y + s.size * 0.6);
+    ctx.moveTo(s.x + s.size * 0.6, s.y - s.size * 0.6);
+    ctx.lineTo(s.x - s.size * 0.6, s.y + s.size * 0.6);
     ctx.stroke();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 function initFireflies() {
@@ -783,8 +962,8 @@ function initFireflies() {
 
   for (let i = 0; i < 34; i++) {
     fireflies.push({
-      x: Math.random() * canvas.width,
-      y: canvas.height * (0.15 + Math.random() * 0.75),
+      x: Math.random() * W,
+      y: H * (0.15 + Math.random() * 0.75),
       vx: (Math.random() - 0.5) * 16,
       vy: (Math.random() - 0.5) * 10,
       phase: Math.random() * Math.PI * 2,
@@ -800,27 +979,36 @@ function updateFireflies(dt) {
     f.x += f.vx * dt + Math.sin(f.phase * 1.7) * 10 * dt;
     f.y += f.vy * dt + Math.cos(f.phase * 1.1) * 6 * dt;
 
-    if (f.x < -20) f.x = canvas.width + 20;
-    if (f.x > canvas.width + 20) f.x = -20;
-    if (f.y < canvas.height * 0.08) f.y = canvas.height * 0.08;
-    if (f.y > canvas.height * 0.95) f.y = canvas.height * 0.95;
+    if (f.x < -20) f.x = W + 20;
+    if (f.x > W + 20) f.x = -20;
+    if (f.y < H * 0.08) f.y = H * 0.08;
+    if (f.y > H * 0.95) f.y = H * 0.95;
   }
 }
 
 function drawFireflies(alpha) {
+  ctx.fillStyle = '#ffe96b';
   for (const f of fireflies) {
     const glow = (Math.sin(f.phase * 2.2) + 1) * 0.5;
+    const r = f.size + glow * 1.4;
+    const a = alpha * (0.3 + glow * 0.7);
 
-    ctx.save();
-    ctx.globalAlpha = alpha * (0.3 + glow * 0.7);
-    ctx.fillStyle = '#ffe96b';
-    ctx.shadowColor = '#fff7b3';
-    ctx.shadowBlur = 14 + glow * 12;
+    ctx.globalAlpha = a * 0.15;
     ctx.beginPath();
-    ctx.arc(f.x, f.y, f.size + glow * 1.4, 0, Math.PI * 2);
+    ctx.arc(f.x, f.y, r * 5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
+
+    ctx.globalAlpha = a * 0.35;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 function initSpiralDash() {
@@ -830,7 +1018,7 @@ function initSpiralDash() {
     resumeTargetX: butterfly.targetX,
     resumeTargetY: butterfly.targetY,
     angle: Math.atan2(butterfly.targetY - butterfly.y, butterfly.targetX - butterfly.x),
-    radius: Math.min(canvas.width, canvas.height) * 0.14,
+    radius: Math.min(W, H) * 0.14,
     turns: Math.PI * 5,
     duration: 1.1,
     elapsed: 0,
@@ -884,11 +1072,11 @@ let ambientSparkles = [];
 
 function initAmbientSparkles() {
   ambientSparkles = [];
-  const count = Math.floor((canvas.width * canvas.height) / 14000);
+  const count = Math.floor((W * H) / 14000);
   for (let i = 0; i < count; i++) {
     ambientSparkles.push({
-      x:     Math.random() * canvas.width,
-      y:     Math.random() * canvas.height,
+      x:     Math.random() * W,
+      y:     Math.random() * H,
       phase: Math.random() * Math.PI * 2,
       speed: 0.5 + Math.random() * 1.5,
       size:  1 + Math.random() * 2,
@@ -902,8 +1090,8 @@ let instructionDismissed = false;
 
 function getCanvasPos(e) {
   const rect   = canvas.getBoundingClientRect();
-  const scaleX = canvas.width  / rect.width;
-  const scaleY = canvas.height / rect.height;
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
   const src    = (e.touches && e.touches.length > 0) ? e.touches[0] : e;
   return {
     x: (src.clientX - rect.left) * scaleX,
@@ -920,6 +1108,11 @@ function dismissInstruction() {
 
 canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
+  if (gameState === 'garden') {
+    primeAudio();
+    gardenTap(getCanvasPos(e));
+    return;
+  }
   if (gameState !== 'playing') return;
   primeAudio();
   resetIdleHintTimer();
@@ -957,22 +1150,22 @@ function showToast(msg) {
 }
 
 function spawnPowerUp() {
-  //const type = POWER_UP_TYPES[Math.floor(Math.random() * POWER_UP_TYPES.length)];
   const type = getNextPowerUpType();
-  const startFx = 0.5;
-  const startFy = 0.5;
-  let fx = 0.2 + Math.random() * 0.6;
-  let fy = 0.3 + Math.random() * 0.5;
-  let attempts = 0;
+  let fx = 0.5;
+  let fy = 0.5;
 
-  while (attempts < 20) {
-    const dx = fx - startFx;
-    const dy = fy - startFy;
-    if (dx * dx + dy * dy > 0.035) break;
-
+  // Not right on top of the butterfly's start, and not hiding a letter.
+  for (let attempt = 0; attempt < 30; attempt++) {
     fx = 0.2 + Math.random() * 0.6;
     fy = 0.3 + Math.random() * 0.5;
-    attempts += 1;
+
+    const dx = fx - 0.5;
+    const dy = fy - 0.5;
+    const farFromStart = dx * dx + dy * dy > 0.035;
+    const clearOfLetters = letters.every(l =>
+      l.collected || Math.hypot(fx * W - letterX(l), fy * H - letterY(l)) > 90 * sizeScale
+    );
+    if (farFromStart && clearOfLetters) break;
   }
 
   powerUp = {
@@ -985,38 +1178,90 @@ function spawnPowerUp() {
 }
 
 // ── Win Handling ─────────────────────────────────────────────
-function triggerWin() {
-  gameState = 'won';
-  updateWinTitle(currentWord);
-  butterfly.targetX = canvas.width  * 0.5;
-  butterfly.targetY = canvas.height * 0.5;
-  spawnPetalBurst();
-  playSuccessSound();
-  setTimeout(() => winOverlay.classList.remove('hidden'), 1000);
-}
-
-const winTitle = document.getElementById('win-title');
-
 function updateWinTitle(word) {
   winTitle.textContent = `🦋 ${word} 🦋`;
 }
 
-// ── Reset ────────────────────────────────────────────────────
-function resetGame(keepProgress = false) {
-  updateWinTitle(currentWord);
-  setRandomBackground();
-  if (wordBag.length === 0) {
-    refillWordBag();
+// A small picture of a butterfly, for the reward card.
+function butterflyIconURL(palette, size = 176) {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  drawButterflyOn(c.getContext('2d'), size / 2, size * 0.58, 0, 1, Math.PI / 2, size / 84, palette);
+  return c.toDataURL('image/png');
+}
+
+function renderRewardCard(result) {
+  const caption = document.getElementById('reward-caption');
+  const icon    = document.getElementById('reward-icon');
+  const name    = document.getElementById('reward-name');
+  const desc    = document.getElementById('reward-desc');
+
+  icon.textContent = '';
+
+  if (!result.reward) {
+    const msgs = CONTENT.repeatMessages;
+    caption.textContent = msgs[Math.floor(Math.random() * msgs.length)];
+    icon.textContent = '🦋✨🌸';
+    name.textContent = '';
+    desc.textContent = '';
+    return;
   }
-  currentWord = pickNextWord();
-  initLetters(currentWord);
-  if (powerUpBag.length === 0) {
-     refillPowerUpBag();
-  }
-  if (keepProgress) {
-    loadProgress();
+
+  const r = result.reward;
+  caption.textContent = 'You unlocked a new garden surprise!';
+  name.textContent = r.name;
+  desc.textContent = r.description;
+
+  if (r.category === 'butterfly') {
+    const img = document.createElement('img');
+    img.alt = r.name;
+    img.src = butterflyIconURL(r.palette);
+    icon.appendChild(img);
   } else {
-    clearProgress();
+    icon.textContent = r.emoji;
+  }
+}
+
+function triggerWin() {
+  gameState = 'won';
+  clearIdleHint();
+  clearProgress(); // a finished word must never come back as "in progress"
+
+  renderRewardCard(unlockNextReward());
+  const nestNote = document.getElementById('nest-note');
+  nestNote.textContent = growNest();
+  nestNote.classList.toggle('hidden', !nestNote.textContent);
+  updateWinTitle(currentWord);
+  butterfly.targetX = W * 0.5;
+  butterfly.targetY = H * 0.5;
+  spawnPetalBurst();
+  playSuccessSound();
+  setTimeout(() => {
+    if (gameState === 'won') winOverlay.classList.remove('hidden');
+  }, 1000);
+}
+
+// ── Reset / start a level ────────────────────────────────────
+function resetGame(keepProgress = false) {
+  const saved = keepProgress ? readSavedLevel() : null;
+  if (!saved) clearProgress();
+
+  if (saved) {
+    currentScene = sceneById(saved.sceneId) || pickScene();
+    currentWord = saved.word;
+    hasPlayedOnce = true;
+  } else {
+    currentScene = pickScene();
+    currentWord = pickWord(currentScene);
+  }
+
+  setSceneBackground(currentScene);
+  showSceneBanner(currentScene.name);
+  initLetters(currentWord, saved ? saved.collected : null);
+
+  if (powerUpBag.length === 0) {
+    refillPowerUpBag();
   }
   spawnPowerUp();
   particles = [];
@@ -1027,44 +1272,65 @@ function resetGame(keepProgress = false) {
   }
   activePowerUpEndsAt = 0;
   activePowerUp = null;
-  butterfly.x       = canvas.width  * 0.5;
-  butterfly.y       = canvas.height * 0.5;
+  butterfly.x       = W * 0.5;
+  butterfly.y       = H * 0.5;
   butterfly.targetX = butterfly.x;
   butterfly.targetY = butterfly.y;
   butterfly.vx = 0;
   butterfly.vy = 0;
   butterfly.rotation = 0;
-  trackerLetters.forEach(el => el.classList.remove('collected'));
-  // Re-apply collected state from loaded letters
-  letters.forEach((l, i) => { if (l.collected) trackerLetters[i].classList.add('collected'); });
   winOverlay.classList.add('hidden');
   toast.classList.remove('visible');
   if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
-  if (!letters.every(l => l.collected)) {
-    gameState = 'playing';
-    scheduleIdleHint();
-    instructionDismissed = false;
-    instructionOverlay.classList.remove('hidden');
-  }
+
+  gameState = 'playing';
+  scheduleIdleHint();
+  instructionDismissed = false;
+  instructionOverlay.classList.remove('hidden');
 }
 
-// ── Start / Play Again / Restart ─────────────────────────────
+// ── Start / Continue / Restart ───────────────────────────────
 startBtn.addEventListener('click', () => {
   primeAudio();
+  markAnnouncementSeen();
   welcomeOverlay.classList.add('hidden');
-  resetGame(true); // FIX 3 — resume saved progress on Start
+  resetGame(true); // pick up a word left unfinished last time
 });
 
-playAgainBtn.addEventListener('click', () => {
+continueBtn.addEventListener('click', () => {
   primeAudio();
-  resetGame(false); // explicit replay = fresh start, clears save
+  resetGame(false); // a fresh word
 });
 
-restartBtn.addEventListener('click', () => {
-  if (gameState === 'welcome') return;
-  primeAudio();
-  resetGame(false);
+// Starting over throws away the current word, so it takes a deliberate
+// press and hold. A quick tap just explains how.
+const RESTART_HOLD_MS = 700;
+let restartHoldTimer = null;
+
+restartBtn.addEventListener('pointerdown', () => {
+  if (gameState !== 'playing' && gameState !== 'won') return;
+  restartBtn.classList.add('holding');
+  restartHoldTimer = setTimeout(() => {
+    restartHoldTimer = null;
+    restartBtn.classList.remove('holding');
+    primeAudio();
+    resetGame(false);
+  }, RESTART_HOLD_MS);
 });
+
+function endRestartHold() {
+  if (restartHoldTimer) {
+    clearTimeout(restartHoldTimer);
+    restartHoldTimer = null;
+    showToast('Hold the button to start a new word 🦋');
+  }
+  restartBtn.classList.remove('holding');
+}
+
+['pointerup', 'pointerleave', 'pointercancel'].forEach(type =>
+  restartBtn.addEventListener(type, endRestartHold)
+);
+restartBtn.addEventListener('contextmenu', e => e.preventDefault());
 
 muteBtn.addEventListener('click', () => {
   muted = !muted;
@@ -1084,13 +1350,14 @@ muteBtn.addEventListener('click', () => {
 function checkPowerUpCollect() {
   if (!powerUp || powerUp.collected) return;
 
-  const x = powerUp.fx * canvas.width;
-  const y = powerUp.fy * canvas.height;
+  const x = powerUp.fx * W;
+  const y = powerUp.fy * H;
 
   const dx = butterfly.x - x;
   const dy = butterfly.y - y;
+  const reach = 60 * sizeScale;
 
-  if (dx * dx + dy * dy < 60 * 60) {
+  if (dx * dx + dy * dy < reach * reach) {
     powerUp.collected = true;
 
     activatePowerUp(powerUp.type);
@@ -1128,6 +1395,7 @@ function activatePowerUp(type) {
       break;
 
     case 'RAINBOW_TRAIL':
+      rainbowAcc = 0;
       break;
 
     case 'FLOWER_BLOOM':
@@ -1163,13 +1431,14 @@ const COLLECTION_MESSAGES = [
 
 function tryCollect() {
   let anyNew = false;
+  const reach = COLLECT_RADIUS * sizeScale;
   for (const l of letters) {
     if (l.collected) continue;
     const lx = letterX(l);
     const ly = letterY(l);
     const dx = butterfly.x - lx;
     const dy = butterfly.y - ly;
-    if (dx * dx + dy * dy < COLLECT_RADIUS * COLLECT_RADIUS) {
+    if (dx * dx + dy * dy < reach * reach) {
       l.collected = true;
       anyNew = true;
       playLetterPopSound();
@@ -1184,119 +1453,264 @@ function tryCollect() {
     }
   }
   if (anyNew) {
-    saveProgress(); // FIX 3
+    saveProgress();
     if (letters.every(l => l.collected)) triggerWin();
   }
   checkPowerUpCollect();
 }
 
 // ── Drawing: Butterfly ───────────────────────────────────────
-function drawButterfly(x, y, rotation, wingScale, wingPhase, renderScale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(renderScale, renderScale);
-    
-  ctx.rotate(rotation);
+const DEFAULT_PALETTE = {
+  top:        'rgba(220, 100, 240, 0.85)',
+  topLine:    'rgba(150, 50, 200, 0.6)',
+  bottom:     'rgba(180, 70, 230, 0.75)',
+  bottomLine: 'rgba(130, 40, 180, 0.5)',
+  spot:       'rgba(255, 200, 240, 0.6)',
+  body:       '#6a0dad',
+  head:       '#4a0080',
+  antenna:    '#4a0080',
+  tip:        '#9b30ff',
+};
+
+const paletteCache = new WeakMap();
+
+function resolvePalette(palette) {
+  if (!palette) return DEFAULT_PALETTE;
+  let full = paletteCache.get(palette);
+  if (!full) {
+    full = { ...DEFAULT_PALETTE, ...palette };
+    paletteCache.set(palette, full);
+  }
+  return full;
+}
+
+// One right-hand wing. 'round' is the original butterfly.
+function wingPath(g, shape, part) {
+  const top = part === 'top';
+  g.beginPath();
+  if (shape === 'pointy') {
+    if (top) {
+      g.moveTo(1, -6);
+      g.bezierCurveTo(8, -22, 26, -30, 42, -28);
+      g.bezierCurveTo(40, -12, 26, -1, 1, -2);
+    } else {
+      g.moveTo(1, 1);
+      g.bezierCurveTo(16, -1, 30, 6, 28, 24);
+      g.bezierCurveTo(16, 22, 5, 14, 1, 6);
+    }
+    g.closePath();
+  } else if (shape === 'heart') {
+    if (top) {
+      g.moveTo(1, -4);
+      g.bezierCurveTo(6, -26, 23, -30, 27, -19);
+      g.bezierCurveTo(38, -25, 46, -8, 30, 0);
+      g.bezierCurveTo(22, 4, 9, 2, 1, -1);
+    } else {
+      g.moveTo(1, 2);
+      g.bezierCurveTo(14, -2, 32, 2, 26, 14);
+      g.bezierCurveTo(27, 24, 12, 26, 1, 7);
+    }
+    g.closePath();
+  } else if (top) {
+    g.ellipse(18, -10, 20, 14, 0.3, 0, Math.PI * 2);
+  } else {
+    g.ellipse(15, 8, 14, 10, 0.5, 0, Math.PI * 2);
+  }
+}
+
+function drawWingPattern(g, P) {
+  const spots = [[17, -11, 4.6], [30, -12, 2.8], [14, 9, 3.2]];
+  g.fillStyle = P.spot;
+  g.strokeStyle = P.spot;
+
+  // The plain butterfly has just one spot on each upper wing.
+  if (!P.pattern) {
+    g.beginPath();
+    g.arc(14, -10, 4, 0, Math.PI * 2);
+    g.fill();
+    return;
+  }
+
+  if (P.pattern === 'stripes') {
+    g.lineWidth = 2.6;
+    g.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of [[11, -5, 19, -17], [20, -4, 28, -16], [10, 12, 18, 5]]) {
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+      g.stroke();
+    }
+    return;
+  }
+
+  for (const [x, y, r] of spots) {
+    g.beginPath();
+    if (P.pattern === 'hearts') {
+      const s = r * 1.35;
+      g.moveTo(x, y + s);
+      g.bezierCurveTo(x - s * 1.7, y - s * 0.2, x - s * 0.5, y - s * 1.3, x, y - s * 0.3);
+      g.bezierCurveTo(x + s * 0.5, y - s * 1.3, x + s * 1.7, y - s * 0.2, x, y + s);
+    } else if (P.pattern === 'stars') {
+      for (let i = 0; i < 10; i++) {
+        const angle = -Math.PI / 2 + i * Math.PI / 5;
+        const d = i % 2 ? r * 0.65 : r * 1.55;
+        g.lineTo(x + Math.cos(angle) * d, y + Math.sin(angle) * d);
+      }
+    } else {
+      g.arc(x, y, r, 0, Math.PI * 2);
+    }
+    g.fill();
+  }
+}
+
+// Draws onto any 2D context so the same butterfly can be used on the
+// game canvas, on reward cards and in Harper's Garden.
+function drawButterflyOn(g, x, y, rotation, wingScale, wingPhase, renderScale = 1, palette = null) {
+  const P = resolvePalette(palette);
+
+  g.save();
+  g.translate(x, y);
+  g.scale(renderScale, renderScale);
+
+  g.rotate(rotation);
 
   const ws = 0.7 + Math.sin(wingPhase) * 0.3; // wing open/close
 
-  // Upper wings
-  ctx.save();
-  ctx.scale(ws * wingScale, 1);
-  ctx.beginPath();
-  ctx.ellipse( 18, -10, 20, 14,  0.3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(220, 100, 240, 0.85)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(150, 50, 200, 0.6)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(-18, -10, 20, 14, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+  let topFill = P.top;
+  let bottomFill = P.bottom;
+  if (P.rainbow || P.top === 'rainbow' || P.bottom === 'rainbow') {
+    const rb = g.createLinearGradient(-40, -26, 40, 26);
+    ['#ff5d7a', '#ffa23a', '#ffe45e', '#5ddc7a', '#4aaeff', '#a67bff'].forEach((c, i) => rb.addColorStop(i / 5, c));
+    if (P.rainbow || P.top === 'rainbow') topFill = rb;
+    if (P.rainbow || P.bottom === 'rainbow') bottomFill = rb;
+  }
 
-  // Lower wings
-  ctx.save();
-  ctx.scale(ws * wingScale, 1);
-  ctx.beginPath();
-  ctx.ellipse( 15, 8, 14, 10,  0.5, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(180, 70, 230, 0.75)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(130, 40, 180, 0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(-15, 8, 14, 10, -0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+  if (P.glow) {
+    const halo = g.createRadialGradient(0, 0, 4, 0, 0, 48);
+    halo.addColorStop(0, P.glow);
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = halo;
+    g.beginPath();
+    g.arc(0, 0, 48, 0, Math.PI * 2);
+    g.fill();
+  }
 
-  // Wing spots
-  ctx.save();
-  ctx.scale(ws * wingScale, 1);
-  ctx.fillStyle = 'rgba(255, 200, 240, 0.6)';
-  ctx.beginPath(); ctx.arc( 14, -10, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(-14, -10, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  // Wings are drawn as a mirrored pair, so each shape is written once.
+  g.save();
+  g.scale(ws * wingScale, 1);
+  for (const side of [1, -1]) {
+    g.save();
+    g.scale(side, 1);
+
+    wingPath(g, P.shape, 'top');
+    g.fillStyle = topFill;
+    g.fill();
+    g.strokeStyle = P.topLine;
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    wingPath(g, P.shape, 'bottom');
+    g.fillStyle = bottomFill;
+    g.fill();
+    g.strokeStyle = P.bottomLine;
+    g.lineWidth = 1;
+    g.stroke();
+
+    drawWingPattern(g, P);
+    g.restore();
+  }
+  g.restore();
 
   // Body
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 3, 11, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#6a0dad';
-  ctx.fill();
+  g.beginPath();
+  g.ellipse(0, 0, 3, 11, 0, 0, Math.PI * 2);
+  g.fillStyle = P.body;
+  g.fill();
 
   // Head
-  ctx.beginPath();
-  ctx.arc(0, -15, 4, 0, Math.PI * 2);
-  ctx.fillStyle = '#4a0080';
-  ctx.fill();
+  g.beginPath();
+  g.arc(0, -15, 4, 0, Math.PI * 2);
+  g.fillStyle = P.head;
+  g.fill();
 
   // Antennae
-  ctx.strokeStyle = '#4a0080';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -15);
-  ctx.quadraticCurveTo(-6, -25, -4, -31);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, -15);
-  ctx.quadraticCurveTo( 6, -25,  4, -31);
-  ctx.stroke();
-  ctx.fillStyle = '#9b30ff';
-  ctx.beginPath(); ctx.arc(-4, -31, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc( 4, -31, 2, 0, Math.PI * 2); ctx.fill();
+  g.strokeStyle = P.antenna;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(0, -15);
+  g.quadraticCurveTo(-6, -25, -4, -31);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(0, -15);
+  g.quadraticCurveTo( 6, -25,  4, -31);
+  g.stroke();
+  g.fillStyle = P.tip;
+  g.beginPath(); g.arc(-4, -31, 2, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc( 4, -31, 2, 0, Math.PI * 2); g.fill();
 
-  ctx.restore();
+  g.restore();
+}
+
+function drawButterfly(x, y, rotation, wingScale, wingPhase, renderScale = 1, palette = null) {
+  drawButterflyOn(ctx, x, y, rotation, wingScale, wingPhase, renderScale, palette);
 }
 
 // ── Drawing: Letters ─────────────────────────────────────────
-function drawLetters() {
+// Each letter sits in a solid cream bubble with a purple outline, so it
+// stays easy to read on bright sky, green meadow or in night mode.
+function drawLetters(dt) {
+  const r = LETTER_RADIUS * sizeScale;
+
   for (const l of letters) {
     if (l.collected) continue;
-    l.glowPhase += 0.04;
+    l.glowPhase += 2.4 * dt;
     const x    = letterX(l);
     const y    = letterY(l) + Math.sin(l.glowPhase) * 5;
-    const glow = 30 + Math.sin(l.glowPhase * 1.3) * 8;
+    const glow = r + 14 + Math.sin(l.glowPhase * 1.3) * 5;
 
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, glow + 10);
-    grad.addColorStop(0,   'rgba(255, 220, 80, 0.55)');
-    grad.addColorStop(0.5, 'rgba(255, 180, 60, 0.2)');
-    grad.addColorStop(1,   'rgba(255, 180, 60, 0)');
+    // soft golden halo
+    const halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, glow + 16);
+    halo.addColorStop(0,   'rgba(255, 225, 110, 0.75)');
+    halo.addColorStop(0.6, 'rgba(255, 190, 70, 0.28)');
+    halo.addColorStop(1,   'rgba(255, 190, 70, 0)');
     ctx.beginPath();
-    ctx.arc(x, y, glow + 10, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
+    ctx.arc(x, y, glow + 16, 0, Math.PI * 2);
+    ctx.fillStyle = halo;
     ctx.fill();
 
-    ctx.save();
-    ctx.font = 'bold 36px "Segoe UI", sans-serif';
+    // hint: rings ripple outward from the letter Harper is missing
+    if (hintedLetterIndex === l.index) {
+      for (let k = 0; k < 2; k++) {
+        const t = ((l.glowPhase * 0.35) + k * 0.5) % 1;
+        ctx.beginPath();
+        ctx.arc(x, y, r + t * 46 * sizeScale, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 210, 60, ${(1 - t) * 0.9})`;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+    }
+
+    // bubble
+    const bubble = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+    bubble.addColorStop(0, '#ffffff');
+    bubble.addColorStop(1, '#ffe9a8');
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = bubble;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#8a3fd1';
+    ctx.stroke();
+
+    // letter
+    ctx.font = `900 ${Math.round(r * 1.15)}px "Trebuchet MS", "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fff8c0';
-    ctx.shadowColor = '#ffd700';
-    ctx.shadowBlur = 14;
-    ctx.fillText(l.char, x, y);
-    ctx.restore();
+    ctx.fillStyle = '#4a1a7a';
+    ctx.fillText(l.char, x, y + r * 0.05);
   }
 }
 
@@ -1304,20 +1718,17 @@ function drawLetters() {
 function drawParticles() {
   for (const p of particles) {
     const alpha = Math.max(0, p.life);
-    ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = p.color;
+    ctx.beginPath();
     if (p.petal) {
-      ctx.beginPath();
       ctx.ellipse(p.x, p.y, p.size * 0.5, p.size, 0, 0, Math.PI * 2);
-      ctx.fill();
     } else {
-      ctx.beginPath();
       ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
-      ctx.fill();
     }
-    ctx.restore();
+    ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 // ── Drawing: Ambient Sparkles ────────────────────────────────
@@ -1325,27 +1736,31 @@ function drawAmbientSparkles(dt) {
   for (const s of ambientSparkles) {
     s.phase += s.speed * dt;
     const alpha = (Math.sin(s.phase) + 1) * 0.5 * 0.7;
-    ctx.save();
+
+    ctx.globalAlpha = alpha * 0.3;
+    ctx.fillStyle = '#e0d0ff';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#fff';
-    ctx.shadowColor = '#e0d0ff';
-    ctx.shadowBlur = 4;
     ctx.beginPath();
     ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
-function drawPowerUp() {
+function drawPowerUp(dt) {
   if (!powerUp || powerUp.collected) return;
 
-  powerUp.phase += 0.05;
+  powerUp.phase += 3 * dt;
 
-  const x = powerUp.fx * canvas.width;
-  const y = powerUp.fy * canvas.height + Math.sin(powerUp.phase) * 6;
+  const x = powerUp.fx * W;
+  const y = powerUp.fy * H + Math.sin(powerUp.phase) * 6;
 
-  const glow = 36 + Math.sin(powerUp.phase * 1.8) * 10;
+  const glow = (36 + Math.sin(powerUp.phase * 1.8) * 10) * sizeScale;
 
   const grad = ctx.createRadialGradient(x, y, 0, x, y, glow);
   grad.addColorStop(0, 'rgba(180,255,255,0.85)');
@@ -1357,27 +1772,32 @@ function drawPowerUp() {
   ctx.fillStyle = grad;
   ctx.fill();
 
-   for (let i = 0; i < 3; i++) {
+  // A white ring makes the orb easy to spot even against pale sky.
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x, y, 24 * sizeScale, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.globalAlpha = 0.85;
+  for (let i = 0; i < 3; i++) {
     const angle = powerUp.phase + i * (Math.PI * 2 / 3);
-  const radius = 18;
+    const radius = 18 * sizeScale;
 
-  const sx = x + Math.cos(angle) * radius;
-  const sy = y + Math.sin(angle) * radius;
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 
-  ctx.save();
-  ctx.globalAlpha = 0.7;
-  ctx.fillStyle = '#ffffff';
+  // icon (simple orb)
   ctx.beginPath();
-  ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+  ctx.arc(x, y, 7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
-}
-
-  // icon (simple star)
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(x, y, 6, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 190, 60, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 }
 
 let flock = [];
@@ -1388,7 +1808,7 @@ function spawnFlock() {
   for (let i = 0; i < 10; i++) {
     flock.push({
       x: -50 - i * 40,
-      y: canvas.height * (0.3 + Math.random() * 0.4),
+      y: H * (0.3 + Math.random() * 0.4),
       vx: 120 + Math.random() * 80,
       phase: Math.random() * Math.PI * 2
     });
@@ -1402,12 +1822,12 @@ function updateFlock(dt) {
     b.phase += dt * 6;
   });
 
-  flock = flock.filter(b => b.x < canvas.width + 50);
+  flock = flock.filter(b => b.x < W + 50);
 
   if (activePowerUp === 'FLOCK' && flock.length < 6) {
     flock.push({
       x: -70,
-      y: canvas.height * (0.28 + Math.random() * 0.44),
+      y: H * (0.28 + Math.random() * 0.44),
       vx: 140 + Math.random() * 70,
       phase: Math.random() * Math.PI * 2
     });
@@ -1416,9 +1836,276 @@ function updateFlock(dt) {
 
 function drawFlock() {
   flock.forEach(b => {
-    drawButterfly(b.x, b.y, Math.PI / 2, 0.6, b.phase);
+    drawButterfly(b.x, b.y, Math.PI / 2, 0.6, b.phase, sizeScale, myPalette());
   });
 }
+
+// ── Harper's Garden ──────────────────────────────────────────
+// A calm screen showing everything Harper has unlocked. Tap a friend
+// or flower to make it wiggle and to see its name.
+const gardenUI      = document.getElementById('garden-ui');
+const gardenLegend  = document.getElementById('garden-legend');
+const gardenCount   = document.getElementById('garden-count');
+const gardenEmpty   = document.getElementById('garden-empty');
+
+const GARDEN_BANDS = {
+  butterfly: [0.00, 0.42],  // drifting high
+  animal:    [0.42, 0.80],
+  treasure:  [0.38, 0.76],
+  flower:    [0.62, 0.96],
+};
+
+const GARDEN_LEGEND = [
+  ['flower',    '🌸', 'Flowers'],
+  ['butterfly', '🦋', 'Butterflies'],
+  ['animal',    '🐰', 'Friends'],
+  ['treasure',  '✨', 'Treasures'],
+];
+
+let gardenItems = [];
+let gardenTime = 0;
+let gardenReturn = 'welcome';
+
+// A tiny seeded random generator, so every item keeps its own spot
+// each time the garden opens.
+function mulberry32(seed) {
+  let a = seed;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function gardenItemSize() {
+  return Math.round(clamp(Math.min(W, H) * 0.075, 40, 68));
+}
+
+// Every reward has a fixed home, worked out for all of them up front, so
+// unlocking something new never shuffles what is already in the garden.
+function layoutGarden() {
+  const rand = mulberry32(20240607);
+  const size = gardenItemSize();
+  const legendBottom = gardenLegend.getBoundingClientRect().bottom;
+  const top = Math.max(legendBottom + size * 0.9, H * 0.2);
+
+  // keep rewards from landing on the nest
+  const placed = nestActive() ? [nestSpot()] : [];
+  gardenItems = CONTENT.rewards.map((reward, i) => {
+    const [b0, b1] = GARDEN_BANDS[reward.category];
+    const box = {
+      minX: size,
+      maxX: W - size,
+      minY: Math.max(top, b0 * H),
+      maxY: Math.max(top + 30, Math.min(H - size * 0.8, b1 * H)),
+    };
+
+    // choose the best of several random spots, keeping clear of what's placed
+    let best = null;
+    let bestScore = -1;
+    for (let k = 0; k < 30; k++) {
+      const p = {
+        x: box.minX + rand() * (box.maxX - box.minX),
+        y: box.minY + rand() * (box.maxY - box.minY),
+      };
+      let nearest = Infinity;
+      for (const q of placed) nearest = Math.min(nearest, Math.hypot(p.x - q.x, p.y - q.y));
+      const score = Math.min(nearest, size * 1.3);
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    placed.push(best);
+
+    return {
+      reward,
+      x: best.x,
+      y: best.y,
+      cx: best.x,      // where it is drawn right now (butterflies wander)
+      cy: best.y,
+      size,
+      phase: rand() * Math.PI * 2,
+      flip: rand() > 0.5 ? 1 : -1,
+      pop: 0,
+    };
+  });
+}
+
+function refreshGardenUI() {
+  const total = CONTENT.rewards.length;
+  const unlocked = new Set(rewardState.unlockedRewardIds);
+
+  gardenCount.textContent = `${unlocked.size} of ${total}`;
+  gardenEmpty.classList.toggle('hidden', unlocked.size > 0 || nestActive());
+
+  gardenLegend.innerHTML = GARDEN_LEGEND.map(([category, emoji, label]) => {
+    const all = CONTENT.rewards.filter(r => r.category === category);
+    const have = all.filter(r => unlocked.has(r.id)).length;
+    return `<span class="legend-chip">${emoji} ${label} ${have}/${all.length}</span>`;
+  }).join('');
+}
+
+function openGarden() {
+  if (gameState === 'garden') return;
+  gardenReturn = gameState;
+  gameState = 'garden';
+
+  clearIdleHint();
+  pointerDown = false;
+  particles = [];
+  toast.classList.remove('visible');
+
+  shell.classList.add('garden-mode');
+  welcomeOverlay.classList.add('hidden');
+  winOverlay.classList.add('hidden');
+  gardenUI.classList.remove('hidden');
+
+  setSceneBackground(SCENES[0]);
+  refreshGardenUI();
+  layoutGarden();
+}
+
+function closeGarden() {
+  if (gameState !== 'garden') return;
+  gameState = gardenReturn;
+  justUnlockedId = null;
+  particles = [];
+  toast.classList.remove('visible');
+
+  shell.classList.remove('garden-mode');
+  gardenUI.classList.add('hidden');
+
+  if (gardenReturn === 'welcome') {
+    welcomeOverlay.classList.remove('hidden');
+    bgMusic?.pause();
+  } else {
+    setSceneBackground(currentScene);
+    if (gardenReturn === 'won') winOverlay.classList.remove('hidden');
+    if (gardenReturn === 'playing') scheduleIdleHint();
+  }
+}
+
+function gardenTap(pos) {
+  if (tapNest(pos)) return;
+
+  const unlocked = new Set(rewardState.unlockedRewardIds);
+  const visible = gardenItems
+    .filter(it => unlocked.has(it.reward.id))
+    .sort((a, b) => b.cy - a.cy); // front-most first
+
+  for (const it of visible) {
+    const reach = it.size * (it.reward.category === 'butterfly' ? 0.95 : 0.8);
+    if (Math.hypot(pos.x - it.cx, pos.y - it.cy) < reach) {
+      it.pop = 1;
+      if (justUnlockedId === it.reward.id) justUnlockedId = null;
+      spawnBurst(it.cx, it.cy, 22);
+      playLetterPopSound();
+      showToast(`${it.reward.emoji} ${it.reward.name}`);
+      return;
+    }
+  }
+}
+
+function drawGardenItem(it, dt) {
+  const r = it.reward;
+  const t = gardenTime;
+  const s = it.size;
+
+  it.pop = Math.max(0, it.pop - dt * 2);
+  const hop = Math.sin(it.pop * Math.PI); // 0 → 1 → 0 after a tap
+
+  if (r.category === 'butterfly') {
+    const ax = t * 0.7 + it.phase;
+    const ay = t * 0.9 + it.phase * 1.3;
+    it.cx = it.x + Math.sin(ax) * 34 * sizeScale;
+    it.cy = it.y + Math.cos(ay) * 20 * sizeScale - hop * 20;
+    const sway = Math.cos(ax) * 0.25;
+
+    if (justUnlockedId === r.id) drawNewGlow(it.cx, it.cy, s, t);
+    drawButterfly(it.cx, it.cy, sway, 1, t * (7 + hop * 8) + it.phase, (s / 46) * (1 + hop * 0.3), r.palette);
+    return;
+  }
+
+  it.cx = it.x;
+  it.cy = it.y - (r.category === 'animal' ? Math.abs(Math.sin(t * 1.6 + it.phase)) * 3 : 0) - hop * 18;
+
+  if (justUnlockedId === r.id) drawNewGlow(it.cx, it.cy, s, t);
+
+  // soft shadow on the grass
+  ctx.fillStyle = 'rgba(40, 70, 20, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(it.x, it.y + s * 0.45, s * 0.5, s * 0.14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  // Color emoji take on the fill color's transparency, so go back to opaque.
+  ctx.fillStyle = '#000';
+  ctx.translate(it.cx, it.cy);
+  const grow = 1 + hop * 0.25;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (r.category === 'flower') {
+    // a little patch: three blooms swaying together
+    const sway = Math.sin(t * 1.3 + it.phase) * 0.07;
+    ctx.rotate(sway);
+    ctx.scale(grow, grow);
+    const clump = [[-0.46, 0.12, 0.8], [0.46, 0.1, 0.85], [0, -0.14, 1.05]];
+    for (const [ox, oy, k] of clump) {
+      ctx.font = `${Math.round(s * 0.82 * k)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.fillText(r.emoji, ox * s, oy * s);
+    }
+  } else {
+    ctx.scale(it.flip * grow, grow);
+    const px = Math.round(s * (r.category === 'treasure' ? 1.15 : 1));
+    ctx.font = `${px}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    ctx.fillText(r.emoji, 0, 0);
+  }
+
+  ctx.restore();
+}
+
+// A golden pulse that marks the garden surprise Harper just unlocked.
+function drawNewGlow(x, y, s, t) {
+  const pulse = (Math.sin(t * 4) + 1) / 2;
+  const halo = ctx.createRadialGradient(x, y, s * 0.2, x, y, s * (1 + pulse * 0.3));
+  halo.addColorStop(0, 'rgba(255, 230, 120, 0.7)');
+  halo.addColorStop(1, 'rgba(255, 230, 120, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(x, y, s * (1 + pulse * 0.3), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(255, 210, 60, ${0.5 + pulse * 0.4})`;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(x, y, s * (0.7 + pulse * 0.15), 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawGarden(dt) {
+  gardenTime += dt;
+  const unlocked = new Set(rewardState.unlockedRewardIds);
+
+  gardenItems
+    .filter(it => unlocked.has(it.reward.id))
+    .sort((a, b) => a.y - b.y) // things further back are drawn first
+    .forEach(it => drawGardenItem(it, dt));
+
+  drawNest(gardenTime, dt);
+}
+
+gardenBtn.addEventListener('click', () => {
+  if (gameState === 'playing' || gameState === 'won') openGarden();
+});
+
+gardenOpenBtn.addEventListener('click', () => {
+  primeAudio();
+  markAnnouncementSeen();
+  openGarden();
+});
+
+winGardenBtn.addEventListener('click', openGarden);
+gardenBackBtn.addEventListener('click', closeGarden);
 
 // ── Game Loop ────────────────────────────────────────────────
 let lastTime = null;
@@ -1429,17 +2116,18 @@ function gameLoop(timestamp) {
   const dt = lastTime ? Math.min((timestamp - lastTime) / 1000, 0.05) : 0.016;
   lastTime = timestamp;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
   drawAmbientSparkles(dt);
   backgroundLayer.style.filter = '';
 
-  // ── FIX 2: Welcome screen — butterfly drifts in background ──
+  // ── Welcome screen — butterfly drifts in the background ──
   if (gameState === 'welcome') {
     demo.phase    += dt * 0.6;
     demo.wingPhase += dt * 7;
-    const demoX = canvas.width  * 0.5 + Math.sin(demo.phase * 0.9) * canvas.width  * 0.22;
-    const demoY = canvas.height * 0.5 + Math.sin(demo.phase * 0.7) * canvas.height * 0.18
-                + Math.sin(demo.phase * 1.6) * canvas.height * 0.05;
+    const demoX = W * 0.5 + Math.sin(demo.phase * 0.9) * W * 0.22;
+    const demoY = H * 0.5 + Math.sin(demo.phase * 0.7) * H * 0.18
+                + Math.sin(demo.phase * 1.6) * H * 0.05;
     const demoRot = Math.sin(demo.phase * 0.9) * 0.25;
 
     demo.trailTimer += dt;
@@ -1449,11 +2137,20 @@ function gameLoop(timestamp) {
     }
     updateParticles(dt);
     drawParticles();
-    drawButterfly(demoX, demoY, demoRot, 0.85, demo.wingPhase, 1);
+    drawButterfly(demoX, demoY, demoRot, 0.85, demo.wingPhase, sizeScale, myPalette());
+    drawBabyFollowers(demoX, demoY, demoRot, demo.wingPhase, dt);
     return;
   }
 
-  // ── FIX 1: Frame-rate-independent spring physics ─────────────
+  // ── Harper's Garden ──────────────────────────────────────
+  if (gameState === 'garden') {
+    updateParticles(dt);
+    drawGarden(dt);
+    drawParticles();
+    return;
+  }
+
+  // ── Frame-rate-independent spring physics ────────────────
   butterfly.bobPhase  += 2.5 * dt;
   butterfly.wingPhase += 8   * dt;
   updateSpiralDash(dt);
@@ -1468,7 +2165,7 @@ function gameLoop(timestamp) {
   butterfly.vy *= dampFactor;
 
   butterfly.x += butterfly.vx * dt;
-  butterfly.y += butterfly.vy * dt + Math.sin(butterfly.bobPhase) * 0.6;
+  butterfly.y += butterfly.vy * dt + Math.sin(butterfly.bobPhase) * 36 * dt;
 
   const speed = Math.sqrt(butterfly.vx * butterfly.vx + butterfly.vy * butterfly.vy);
   if (speed > 10) {
@@ -1483,11 +2180,15 @@ function gameLoop(timestamp) {
   }
 
   if (speed > 20 || butterfly.trailBoost) {
-    spawnTrail(butterfly.x, butterfly.y);
+    spawnTrail(butterfly.x, butterfly.y, dt);
   }
 
   if (activePowerUp === 'RAINBOW_TRAIL') {
-    spawnRainbowTrailBurst(butterfly.x, butterfly.y);
+    rainbowAcc += dt * RAINBOW_PER_SECOND;
+    while (rainbowAcc >= 1) {
+      spawnRainbowParticle(butterfly.x, butterfly.y);
+      rainbowAcc -= 1;
+    }
   }
 
   updateParticles(dt);
@@ -1502,7 +2203,7 @@ function gameLoop(timestamp) {
   }
 
   drawFlowerBloom();
-  drawLetters();
+  drawLetters(dt);
   drawParticles();
   drawRainbowTrail();
   drawSparkleStorm();
@@ -1510,7 +2211,7 @@ function gameLoop(timestamp) {
   if (nightAlpha > 0) {
     ctx.save();
     ctx.fillStyle = `rgba(13, 16, 46, ${nightAlpha})`;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
     drawFireflies(0.55 + nightAlpha);
   }
@@ -1521,56 +2222,77 @@ function gameLoop(timestamp) {
     butterfly.rotation,
     1,
     butterfly.wingPhase,
-    butterfly.scale || 1
+    (butterfly.scale || 1) * sizeScale,
+    myPalette()
   );
-  drawPowerUp();
-    
+  drawBabyFollowers(butterfly.x, butterfly.y, butterfly.rotation, butterfly.wingPhase, dt);
+  drawPowerUp(dt);
+
   updateFlock(dt);
   drawFlock();
 
   if (gameState === 'playing') tryCollect();
 }
 
-// ── FIX 4: Resize — preserve butterfly position as fraction ───
+// ── Resize ───────────────────────────────────────────────────
+// The canvas is drawn at true device resolution, and everything keeps
+// its place as a fraction of the screen when the size changes.
+let wasPortrait = null;
+
 function resizeCanvas() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.round(rect.width)  || window.innerWidth;
+  const h = Math.round(rect.height) || window.innerHeight;
+  const oldW = W;
+  const oldH = H;
 
-  // Save fractional butterfly position before canvas size wipes state
-  let bfx = 0.5, bfy = 0.5, btfx = 0.5, btfy = 0.5;
-  if (canvas.width > 0 && canvas.height > 0 && gameState !== 'welcome') {
-    bfx  = butterfly.x       / canvas.width;
-    bfy  = butterfly.y       / canvas.height;
-    btfx = butterfly.targetX / canvas.width;
-    btfy = butterfly.targetY / canvas.height;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  W = w;
+  H = h;
+  sizeScale = clamp(Math.min(W, H) / 640, 1, 1.5);
+
+  if (oldW > 0 && oldH > 0) {
+    const kx = W / oldW;
+    const ky = H / oldH;
+    butterfly.x       *= kx;
+    butterfly.y       *= ky;
+    butterfly.targetX *= kx;
+    butterfly.targetY *= ky;
   }
 
-  canvas.width  = w;
-  canvas.height = h;
   initAmbientSparkles();
+  fitTracker(currentWord.length);
 
-  if (gameState === 'welcome') {
-    // demo butterfly just drifts from its phase — no position to restore
-  } else {
-    butterfly.x       = bfx  * w;
-    butterfly.y       = bfy  * h;
-    butterfly.targetX = btfx * w;
-    butterfly.targetY = btfy * h;
-    // Velocity scales proportionally so feel is preserved
-    butterfly.vx *= (w / (canvas.width  || w));
-    butterfly.vy *= (h / (canvas.height || h));
+  // Turning a tablet sideways re-spreads the letters for the new shape.
+  const portrait = H > W;
+  if (wasPortrait !== null && portrait !== wasPortrait && gameState === 'playing') {
+    placeLetters();
   }
+  wasPortrait = portrait;
+
+  if (gameState === 'garden') layoutGarden();
 }
 
 window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', resizeCanvas);
 resizeCanvas();
 
 // ── Boot ─────────────────────────────────────────────────────
 loadMuteState();
 syncMuteButton();
-currentWord = pickNextWord();
+loadRewards();
+loadDesign();
+loadNest();
+refreshRibbon();
+// Ask the browser not to clear her saved garden when space runs low.
+navigator.storage?.persist?.().catch(() => {});
+try { localStorage.removeItem(OLD_SAVE_KEY); } catch (_) {}
+
+setSceneBackground(currentScene);
 initLetters(currentWord);
-butterfly.x = butterfly.targetX = canvas.width  * 0.5;
-butterfly.y = butterfly.targetY = canvas.height * 0.5;
+butterfly.x = butterfly.targetX = W * 0.5;
+butterfly.y = butterfly.targetY = H * 0.5;
 
 requestAnimationFrame(gameLoop);

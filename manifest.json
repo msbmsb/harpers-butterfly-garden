@@ -1,8 +1,10 @@
 {
   "name": "Harper's Butterfly Garden",
   "short_name": "Butterfly Garden",
-  "description": "Help your butterfly collect all the letters to spell HARPER!",
+  "description": "Guide your butterfly, spell words, and grow your very own garden!",
+  "id": "./index.html",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#1a0a2e",
