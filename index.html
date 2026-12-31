@@ -35,6 +35,7 @@
       <div id="top-bar">
         <div id="progress-tracker"></div>
         <div id="top-controls">
+          <button id="home-btn" title="Home" aria-label="Home">🏠</button>
           <button id="mute-btn" title="Sound on / off" aria-label="Sound on or off">🔊</button>
           <button id="garden-btn" title="My Garden" aria-label="My Garden">🌸</button>
           <button id="restart-btn" title="Hold to start a new word" aria-label="Hold to start a new word">↺</button>
@@ -87,6 +88,7 @@
       <div class="overlay-box win-box">
         <div id="win-title">🦋 H A R P E R 🦋</div>
         <p class="win-message">Amazing job, Harper!</p>
+        <canvas id="nest-progress" class="hidden" width="320" height="200" aria-hidden="true"></canvas>
         <p id="nest-note" class="nest-note hidden"></p>
         <div id="reward-card" class="reward-card">
           <div id="reward-caption" class="reward-caption"></div>
@@ -114,6 +116,30 @@
       </div>
     </div>
 
+    <!-- Shown once, the first time the cocoons appear -->
+    <div id="nest-intro-overlay" class="overlay hidden">
+      <div class="overlay-box">
+        <h2>Look! 🌿</h2>
+        <canvas id="nest-intro-picture" width="320" height="220" aria-label="Two cocoons in a nest"></canvas>
+        <p id="nest-intro-text"></p>
+        <button id="nest-intro-btn" class="big-btn">Okay!</button>
+      </div>
+    </div>
+
+    <!-- The cocoons hatch -->
+    <div id="hatch-overlay" class="overlay hidden">
+      <div class="hatch-box">
+        <h2 id="hatch-title">Your twin butterflies are here!</h2>
+        <canvas id="hatch-picture" width="720" height="600" aria-label="Two butterflies hatching"></canvas>
+        <ul id="hatch-next">
+          <li><span>🦋</span> They fly with you while you play.</li>
+          <li><span>🌸</span> Visit them in your garden.</li>
+          <li><span>💛</span> Take good care of them, big sister!</li>
+        </ul>
+        <button id="hatch-btn" class="big-btn">Let's fly!</button>
+      </div>
+    </div>
+
     <div id="tutorial-overlay" class="overlay hidden">
       <div class="overlay-box">
         <h2>How to Play 🦋</h2>
@@ -122,6 +148,7 @@
           Collect the glowing letters to spell the word at the top.<br><br>
           Every word you finish adds a new surprise to your garden!
         </p>
+        <p id="tutorial-nest" class="tutorial-nest hidden"></p>
         <button id="close-tutorial-btn" class="big-btn">Got it!</button>
       </div>
     </div>
@@ -130,6 +157,7 @@
 
   <script src="content.js"></script>
   <script src="studio.js"></script>
+  <script src="weather.js"></script>
   <script src="nest.js"></script>
   <script src="game.js"></script>
   <script>

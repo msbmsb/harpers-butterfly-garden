@@ -14,7 +14,7 @@
 
 importScripts('content.js'); // defines CONTENT, including CONTENT.assets
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `harpers-garden-${VERSION}`;
 
 const CORE = [
@@ -23,6 +23,7 @@ const CORE = [
   './styles.css',
   './content.js',
   './studio.js',
+  './weather.js',
   './nest.js',
   './game.js',
   './manifest.json',

@@ -73,8 +73,26 @@ function setSceneBackground(scene) {
   backgroundLayer.style.backgroundImage = `url('${scene.bg}')`;
 }
 
+let hasPickedScene = false;
+
+function inOpeningSeason() {
+  return CONTENT.opening.months.includes(new Date().getMonth() + 1);
+}
+
 // Every scene gets a turn before any repeats, and never twice in a row.
+// In season, the first one after opening the game is a seasonal scene.
 function pickScene() {
+  if (!hasPickedScene) {
+    hasPickedScene = true;
+    if (inOpeningSeason()) {
+      const first = shuffle(CONTENT.opening.scenes.map(sceneById).filter(Boolean))[0];
+      if (first) {
+        sceneBag = shuffle(SCENES.filter(s => s !== first));
+        return first;
+      }
+    }
+  }
+
   if (sceneBag.length === 0) {
     sceneBag = shuffle([...SCENES]);
     const last = sceneBag.length - 1;
@@ -128,7 +146,7 @@ function pickWord(scene) {
 function fitTracker(count) {
   const barWidth = topBar.clientWidth || window.innerWidth;
   const controlsInline = window.innerWidth > 640;
-  const reserved = 28 + 16 + (controlsInline ? 150 : 0) + (count - 1) * 5;
+  const reserved = 28 + 16 + (controlsInline ? 196 : 0) + (count - 1) * 5;
   const size = clamp(Math.floor((barWidth - reserved) / count), 24, 40);
   progressTracker.style.setProperty('--tk', size + 'px');
 }
@@ -149,6 +167,7 @@ function buildTracker(word) {
 }
 
 tutorialBtn.addEventListener('click', () => {
+  refreshNestHelp();
   tutorialOverlay.classList.remove('hidden');
 });
 
@@ -654,6 +673,14 @@ function unlockNextReward() {
   justUnlockedId = reward.id;
   saveRewards();
   return { reward };
+}
+
+// ── Start screen picture ─────────────────────────────────────
+function refreshSplash() {
+  const { months, image } = CONTENT.winterSplash;
+  const src = months.includes(new Date().getMonth() + 1) ? image : CONTENT.splash;
+  // a full address, so it resolves the same from the stylesheet
+  welcomeOverlay.style.setProperty('--splash', `url('${new URL(src, document.baseURI).href}')`);
 }
 
 // ── "New!" ribbon on the splash screen ───────────────────────
@@ -1218,6 +1245,11 @@ function renderRewardCard(result) {
     img.alt = r.name;
     img.src = butterflyIconURL(r.palette);
     icon.appendChild(img);
+  } else if (r.image) {
+    const img = document.createElement('img');
+    img.alt = r.name;
+    img.src = r.image;
+    icon.appendChild(img);
   } else {
     icon.textContent = r.emoji;
   }
@@ -1237,18 +1269,31 @@ function triggerWin() {
   butterfly.targetY = H * 0.5;
   spawnPetalBurst();
   playSuccessSound();
+  showWinProgress();
   setTimeout(() => {
-    if (gameState === 'won') winOverlay.classList.remove('hidden');
+    if (gameState !== 'won') return;
+    const showWin = () => winOverlay.classList.remove('hidden');
+    // the fifth word gets the hatching first, then the usual win card
+    if (hatchPending()) showHatching(showWin);
+    else showWin();
   }, 1000);
 }
 
 // ── Reset / start a level ────────────────────────────────────
 function resetGame(keepProgress = false) {
-  const saved = keepProgress ? readSavedLevel() : null;
+  let saved = keepProgress ? readSavedLevel() : null;
+
+  // In season, the game opens on a seasonal scene even if a word was left
+  // over from another one. Letters she already found are kept; a word with
+  // none found is simply replaced.
+  const outOfSeason = saved && !hasPickedScene && inOpeningSeason()
+    && !CONTENT.opening.scenes.includes(saved.sceneId);
+  if (outOfSeason && !saved.collected.some(Boolean)) saved = null;
   if (!saved) clearProgress();
 
   if (saved) {
-    currentScene = sceneById(saved.sceneId) || pickScene();
+    currentScene = (!outOfSeason && sceneById(saved.sceneId)) || pickScene();
+    hasPickedScene = true;
     currentWord = saved.word;
     hasPlayedOnce = true;
   } else {
@@ -1259,6 +1304,7 @@ function resetGame(keepProgress = false) {
   setSceneBackground(currentScene);
   showSceneBanner(currentScene.name);
   initLetters(currentWord, saved ? saved.collected : null);
+  if (saved) saveProgress(); // remembers the scene, if it changed
 
   if (powerUpBag.length === 0) {
     refillPowerUpBag();
@@ -1289,12 +1335,39 @@ function resetGame(keepProgress = false) {
   instructionOverlay.classList.remove('hidden');
 }
 
+// ── Home ─────────────────────────────────────────────────────
+// Back to the start screen. The word in progress is saved, so
+// Start Playing picks it up again.
+function goHome() {
+  if (gameState !== 'playing') return;
+  saveProgress();
+  gameState = 'welcome';
+  pointerDown = false;
+  clearIdleHint();
+  clearSurpriseEffects();
+  clearTimeout(powerUpTimer);
+  powerUpTimer = null;
+  activePowerUp = null;
+  particles = [];
+  toast.classList.remove('visible');
+  sceneBanner.classList.remove('visible');
+  instructionOverlay.classList.add('hidden');
+  bgMusic?.pause();
+  refreshRibbon();
+  refreshSplash();
+  welcomeOverlay.classList.remove('hidden');
+}
+
+document.getElementById('home-btn').addEventListener('click', goHome);
+
 // ── Start / Continue / Restart ───────────────────────────────
 startBtn.addEventListener('click', () => {
   primeAudio();
   markAnnouncementSeen();
   welcomeOverlay.classList.add('hidden');
   resetGame(true); // pick up a word left unfinished last time
+  maybeExplainNest();
+  if (hatchPending()) showHatching(); // closed before she saw it
 });
 
 continueBtn.addEventListener('click', () => {
@@ -2000,11 +2073,18 @@ function gardenTap(pos) {
       if (justUnlockedId === it.reward.id) justUnlockedId = null;
       spawnBurst(it.cx, it.cy, 22);
       playLetterPopSound();
-      showToast(`${it.reward.emoji} ${it.reward.name}`);
+      showToast(it.reward.image ? it.reward.name : `${it.reward.emoji} ${it.reward.name}`);
       return;
     }
   }
 }
+
+// Loaded up front so the garden can draw them straight away.
+const rewardPictures = new Map(CONTENT.rewards.filter(r => r.image).map(r => {
+  const img = new Image();
+  img.src = r.image;
+  return [r.id, img];
+}));
 
 function drawGardenItem(it, dt) {
   const r = it.reward;
@@ -2058,8 +2138,13 @@ function drawGardenItem(it, dt) {
   } else {
     ctx.scale(it.flip * grow, grow);
     const px = Math.round(s * (r.category === 'treasure' ? 1.15 : 1));
-    ctx.font = `${px}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    ctx.fillText(r.emoji, 0, 0);
+    const picture = rewardPictures.get(r.id);
+    if (picture) {
+      ctx.drawImage(picture, -px / 2, -px / 2, px, px);
+    } else {
+      ctx.font = `${px}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.fillText(r.emoji, 0, 0);
+    }
   }
 
   ctx.restore();
@@ -2103,14 +2188,16 @@ newRibbon.addEventListener('click', () => {
   const opens = currentAnnouncement()?.opens;
   primeAudio();
   markAnnouncementSeen();
-  if (opens === 'garden') openGarden();
-  else openStudio();
+  if (opens !== 'garden') return openStudio();
+  openGarden();
+  maybeExplainNest();
 });
 
 gardenOpenBtn.addEventListener('click', () => {
   primeAudio();
   markAnnouncementSeen();
   openGarden();
+  maybeExplainNest();
 });
 
 winGardenBtn.addEventListener('click', openGarden);
@@ -2211,6 +2298,7 @@ function gameLoop(timestamp) {
     backgroundLayer.style.filter = `brightness(${1 - nightAlpha * 0.9}) saturate(${1 - nightAlpha * 0.35})`;
   }
 
+  drawWeather(currentScene, dt); // behind the letters, so they stay clear
   drawFlowerBloom();
   drawLetters(dt);
   drawParticles();
@@ -2236,6 +2324,7 @@ function gameLoop(timestamp) {
   );
   drawBabyFollowers(butterfly.x, butterfly.y, butterfly.rotation, butterfly.wingPhase, dt);
   drawPowerUp(dt);
+  drawNestBadge(timestamp / 1000);
 
   updateFlock(dt);
   drawFlock();
@@ -2294,6 +2383,7 @@ syncMuteButton();
 loadRewards();
 loadDesign();
 loadNest();
+refreshSplash();
 refreshRibbon();
 // Ask the browser not to clear her saved garden when space runs low.
 navigator.storage?.persist?.().catch(() => {});

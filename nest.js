@@ -20,7 +20,7 @@
 const NEST_SAVE_KEY = 'harpers-garden-nest-v1';
 const NEST_PREVIEW = new URLSearchParams(location.search).get('preview') === 'nest';
 
-let nestState = { active: false, words: 0 };
+let nestState = { active: false, words: 0, explained: false, celebrated: false };
 
 function loadNest() {
   if (NEST_PREVIEW) return; // a preview starts from the beginning every time
@@ -29,6 +29,8 @@ function loadNest() {
     if (saved) {
       nestState.active = saved.active === true;
       nestState.words = Number.isFinite(saved.words) ? saved.words : 0;
+      nestState.explained = saved.explained === true;
+      nestState.celebrated = saved.celebrated === true;
     }
   } catch (_) { /* corrupted save — the date still turns it on */ }
 }
@@ -195,3 +197,184 @@ function tapNest(pos) {
   showToast(nestHatched() ? '💛 Hello, big sister!' : 'Spell words to help them grow!');
   return true;
 }
+
+// ── Explaining it ────────────────────────────────────────────
+const nestIntro = document.getElementById('nest-intro-overlay');
+
+function nestHelpText() {
+  if (nestHatched()) return 'Your two baby butterflies fly along with you! 🦋🦋';
+  const n = CONTENT.bigSister.wordsToHatch;
+  return `Two little cocoons are in your garden! Spell ${n} words to help them hatch. Tap 🌸 to visit them.`;
+}
+
+// The How to Play box only mentions the nest once it is there.
+function refreshNestHelp() {
+  const help = document.getElementById('tutorial-nest');
+  help.classList.toggle('hidden', !nestActive());
+  if (nestActive()) help.textContent = nestHelpText();
+}
+
+// Pops up once, the first time she meets the cocoons.
+function maybeExplainNest() {
+  if (!nestActive() || nestState.explained || nestHatched()) return;
+
+  const g = document.getElementById('nest-intro-picture').getContext('2d');
+  g.clearRect(0, 0, 320, 220);
+  g.fillStyle = '#8a5a2b';
+  g.beginPath();
+  g.ellipse(160, 180, 110, 32, 0, 0, Math.PI * 2);
+  g.fill();
+  CONTENT.bigSister.babyColors.forEach((name, i) => {
+    drawCocoon(g, i ? 195 : 125, 182, 170, i ? 0.08 : -0.08, WING_COLORS[name]?.[0] || '#dc64f0');
+  });
+
+  document.getElementById('nest-intro-text').textContent = nestHelpText();
+  nestIntro.classList.remove('hidden');
+}
+
+document.getElementById('nest-intro-btn').addEventListener('click', () => {
+  nestIntro.classList.add('hidden');
+  nestState.explained = true;
+  saveNest();
+});
+
+// ── Progress while she plays ─────────────────────────────────
+// Two cocoons and one dot per word, so the goal is always in view.
+function drawNestProgress(g, x, y, t) {
+  const need = CONTENT.bigSister.wordsToHatch;
+  const done = Math.min(nestState.words, need);
+  const w = Math.max(132, need * 22 + 22);
+  const h = 92;
+
+  g.save();
+  g.fillStyle = 'rgba(70, 20, 110, 0.78)';
+  g.strokeStyle = '#ffd700';
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.roundRect(x, y, w, h, 20);
+  g.fill();
+  g.stroke();
+
+  CONTENT.bigSister.babyColors.forEach((name, i) => {
+    // every so often they give a wiggle, more as they get closer
+    const wiggle = Math.sin(t * 3) > 0.7 ? Math.sin(t * 24 + i) * (0.08 + done / need * 0.22) : 0;
+    drawCocoon(g, x + w / 2 + (i ? 20 : -20), y + 60, 60, wiggle, WING_COLORS[name]?.[0] || '#dc64f0');
+  });
+
+  for (let i = 0; i < need; i++) {
+    g.beginPath();
+    g.arc(x + w / 2 + (i - (need - 1) / 2) * 22, y + 76, 7.5, 0, Math.PI * 2);
+    g.fillStyle = i < done ? '#ffd700' : 'rgba(255, 255, 255, 0.35)';
+    g.fill();
+  }
+  g.restore();
+}
+
+// Bottom-left, below where letters are ever placed.
+function drawNestBadge(t) {
+  if (!nestActive() || nestHatched()) return;
+  drawNestProgress(ctx, 12, H - 104, t);
+}
+
+function showWinProgress() {
+  const picture = document.getElementById('nest-progress');
+  const show = nestActive() && !nestHatched();
+  picture.classList.toggle('hidden', !show);
+  if (!show) return;
+  const g = picture.getContext('2d');
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  g.clearRect(0, 0, 160, 100);
+  drawNestProgress(g, (160 - Math.max(132, CONTENT.bigSister.wordsToHatch * 22 + 22)) / 2, 4, 0);
+}
+
+// ── The hatching ─────────────────────────────────────────────
+const hatchOverlay = document.getElementById('hatch-overlay');
+const hatchCanvas  = document.getElementById('hatch-picture');
+const BURST_AT = 2.2;  // seconds into the animation
+const WORDS_AT = 4.2;
+
+let hatchFrame = null;
+let hatchDone = null;
+
+function hatchPending() {
+  return nestHatched() && !nestState.celebrated;
+}
+
+function drawHatch(g, t) {
+  g.clearRect(0, 0, 360, 300);
+
+  g.fillStyle = '#8a5a2b';
+  g.beginPath();
+  g.ellipse(180, 250, 120, 34, 0, 0, Math.PI * 2);
+  g.fill();
+
+  [0, 1].forEach(i => {
+    const side = i ? 1 : -1;
+    const x = 180 + side * 45;
+    const color = WING_COLORS[CONTENT.bigSister.babyColors[i]]?.[0] || '#dc64f0';
+
+    if (t < BURST_AT) {
+      const shake = Math.sin(t * (14 + t * 8) + i * 2) * (0.05 + t / BURST_AT * 0.25);
+      drawCocoon(g, x, 250, 170, shake, color);
+      // cracks of light just before they open
+      if (t > BURST_AT * 0.6) {
+        g.strokeStyle = '#fff7a8';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(x - 4, 150);
+        g.lineTo(x + 8, 175);
+        g.lineTo(x - 6, 195);
+        g.lineTo(x + 5, 218);
+        g.stroke();
+      }
+      return;
+    }
+
+    const since = t - BURST_AT;
+    // sparks
+    if (since < 1.2) {
+      g.fillStyle = `rgba(255, 230, 120, ${1 - since / 1.2})`;
+      for (let k = 0; k < 14; k++) {
+        const a = k / 14 * Math.PI * 2;
+        g.beginPath();
+        g.arc(x + Math.cos(a) * since * 120, 190 + Math.sin(a) * since * 120, 5, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    const grow = Math.min(1, since / 1.4);
+    const bx = x + side * grow * 40 + Math.sin(since * 1.7 + i * 3) * 18;
+    const by = 205 - grow * 105 + Math.sin(since * 2.4 + i * 2) * 14;
+    drawButterflyOn(g, bx, by, Math.sin(since * 1.7) * 0.2 * side, 1, since * 11 + i, 0.5 + grow * 1.2, babyPalette(i));
+  });
+}
+
+// done() runs after she taps the button.
+function showHatching(done) {
+  hatchDone = done || null;
+  hatchOverlay.classList.remove('hidden', 'burst', 'ready');
+  playSurpriseSound();
+
+  const g = hatchCanvas.getContext('2d');
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  const start = performance.now();
+  cancelAnimationFrame(hatchFrame);
+  const step = now => {
+    const t = Math.max(0, (now - start) / 1000);
+    drawHatch(g, t);
+    if (t >= BURST_AT && !hatchOverlay.classList.contains('burst')) {
+      hatchOverlay.classList.add('burst');
+      playSuccessSound();
+    }
+    if (t >= WORDS_AT) hatchOverlay.classList.add('ready');
+    hatchFrame = requestAnimationFrame(step);
+  };
+  hatchFrame = requestAnimationFrame(step);
+}
+
+document.getElementById('hatch-btn').addEventListener('click', () => {
+  hatchOverlay.classList.add('hidden');
+  cancelAnimationFrame(hatchFrame);
+  nestState.celebrated = true;
+  saveNest();
+  hatchDone?.();
+});

@@ -18,10 +18,10 @@ const CONTENT = {
 
   // Two cocoons in her garden that hatch into baby butterflies.
   bigSister: {
-    // null = off. A date like '2027-02-01' turns it on that day, even with
+    // null = not yet. A date like '2027-02-01' turns it on that day, even with
     // no internet, once the tablet has downloaded this version. 'now' turns
     // it on right away. After it is on, never remove or postpone the date.
-    activateOn: null,
+    activateOn: 'now',
     wordsToHatch: 5,
     babyColors: ['blue', 'pink'],
     words: ['BABY', 'SISTER', 'BROTHER', 'TWINS', 'FAMILY', 'LOVE'],
@@ -29,6 +29,11 @@ const CONTENT = {
   },
 
   splash: 'images/splash-screen.webp',
+  // Start screen used during these months (1 = January) instead.
+  winterSplash: {
+    months: [12, 1, 2],
+    image: 'images/splash-screen-winter.webp',
+  },
   successSound: 'sounds/success.mp3',
 
   music: [
@@ -41,8 +46,16 @@ const CONTENT = {
   // is always the first of these.
   nameWords: ['HARPER'],
 
+  // During these months (1 = January), the first new scene after opening
+  // the game is one of these. After that, every scene takes its turn.
+  opening: {
+    months: [9, 10, 11, 12, 1, 2],
+    scenes: ['snowy', 'sparklesnow', 'snowwoods', 'autumn', 'pumpkins', 'leafwoods'],
+  },
+
   // Each scene is a background picture plus words that match it.
   // Keep words to 9 letters or fewer so they fit on a phone.
+  // weather: 'snow' or 'leaves' adds that over the picture.
   scenes: [
     {
       id: 'meadow',
@@ -74,11 +87,54 @@ const CONTENT = {
       bg: 'images/bg-garden-stream.webp',
       words: ['STREAM', 'WATER', 'ROCKS', 'SPLASH', 'FROG', 'DUCK', 'RIVER', 'PEBBLES'],
     },
+    {
+      id: 'snowy',
+      name: 'Snowy Friends',
+      bg: 'images/bg-garden-winter.webp',
+      weather: 'snow',
+      words: ['SNOW', 'WINTER', 'RABBIT', 'FOX', 'SNOWFLAKE', 'MITTEN', 'FROSTY', 'PINECONE', 'FROST', 'PINE', 'CARDINAL', 'DEER', 'OWL'],
+    },
+    {
+      id: 'sparklesnow',
+      name: 'Sparkle Snow',
+      bg: 'images/bg-garden-sparkle-winter.webp',
+      weather: 'snow',
+      words: ['ICICLE', 'SNOWMAN', 'SPARKLE', 'SLED', 'BERRY', 'SCARF', 'STAR', 'COCOA', 'HOLLY', 'IVY', 'SNOWDROP', 'EVERGREEN', 'GARDEN'],
+    },
+    {
+      id: 'autumn',
+      name: 'Autumn Friends',
+      bg: 'images/bg-garden-autumn.webp',
+      weather: 'leaves',
+      words: ['AUTUMN', 'LEAVES', 'ACORN', 'FOX', 'RABBIT', 'SQUIRREL', 'MUSHROOM', 'COZY', 'FOREST', 'MAPLE', 'OAK', 'HEDGEHOG', 'CHESTNUT', 'WOODS'],
+    },
+    {
+      id: 'pumpkins',
+      name: 'Pumpkin Field',
+      bg: 'images/bg-garden-happy-autumn.webp',
+      weather: 'leaves',
+      words: ['PUMPKIN', 'HARVEST', 'LEAF', 'ORANGE', 'FENCE', 'APPLE', 'SUNFLOWER', 'MEADOW', 'HAY', 'CROW', 'CORN', 'BREEZE'],
+    },
+    {
+      id: 'snowwoods',
+      name: 'Snowy Forest',
+      bg: 'images/bg-garden-winter-forest.webp',
+      weather: 'snow',
+      words: ['FOREST', 'TREES', 'BRANCH', 'SNOWBALL', 'BERRIES', 'HILLS', 'PINE', 'SNOW'],
+    },
+    {
+      id: 'leafwoods',
+      name: 'Autumn Forest',
+      bg: 'images/bg-garden-autumn-forest.webp',
+      weather: 'leaves',
+      words: ['TREES', 'BIRCH', 'MOSS', 'FERN', 'ROCKS', 'BERRIES', 'MUSHROOM', 'BRANCH', 'LEAVES'],
+    },
   ],
 
   // One of these is unlocked every time a word is finished. They show up
   // in Harper's Garden. Categories: flower, butterfly, animal, treasure.
-  // Butterflies are drawn (see palette); everything else uses its emoji.
+  // Butterflies are drawn (see palette). An item with an image shows that
+  // picture; everything else uses its emoji.
   rewards: [
     // Flowers
     { id: 'sunflower_patch',  name: 'Sunflower Patch',  emoji: '🌻', category: 'flower', season: 'summer', description: 'A bright sunny patch for Harper’s garden.' },
@@ -125,7 +181,7 @@ const CONTENT = {
     { id: 'friendly_oak',     name: 'Friendly Oak Tree', emoji: '🌳', category: 'treasure', season: 'spring', description: 'A big tree with shade for everyone to rest.' },
     { id: 'fountain',         name: 'Fountain',         emoji: '⛲', category: 'treasure', season: 'summer', description: 'Splashy water that sparkles in the sun.' },
     { id: 'rainbow_gate',     name: 'Rainbow Gate',     emoji: '🌈', category: 'treasure', season: 'spring', description: 'A rainbow arch to walk under.' },
-    { id: 'pumpkin_patch',    name: 'Pumpkin Patch',    emoji: '🎃', category: 'treasure', season: 'autumn', description: 'Big orange pumpkins for a cozy fall.' },
+    { id: 'pumpkin_patch',    name: 'Pumpkin Patch',    emoji: '🎃', image: 'images/pumpkin.svg', category: 'treasure', season: 'autumn', description: 'Big orange pumpkins for a cozy fall.' },
     { id: 'little_sailboat',  name: 'Little Sailboat',  emoji: '⛵', category: 'treasure', season: 'summer', description: 'A little boat sailing toward the lighthouse.' },
     { id: 'wishing_star',     name: 'Wishing Star',     emoji: '🌟', category: 'treasure', season: 'winter', description: 'A sparkly star for making a wish.' },
   ],
@@ -142,9 +198,11 @@ const CONTENT = {
 // for offline play. Derived from the data above, never edited by hand.
 CONTENT.assets = [
   CONTENT.splash,
+  CONTENT.winterSplash.image,
   CONTENT.successSound,
   ...CONTENT.music,
   ...CONTENT.scenes.map(s => s.bg),
+  ...CONTENT.rewards.filter(r => r.image).map(r => r.image),
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
