@@ -175,6 +175,69 @@ closeTutorialBtn.addEventListener('click', () => {
   tutorialOverlay.classList.add('hidden');
 });
 
+// ── Grown-up reset ───────────────────────────────────────────
+// Held for a few seconds, then confirmed, so little fingers don't
+// erase the garden. The nest stays on; only its progress starts over.
+const RESET_HOLD_MS = 3000;
+const resetBtn = document.getElementById('reset-btn');
+const resetOverlay = document.getElementById('reset-overlay');
+let resetHoldTimer = null;
+
+function endResetHold() {
+  clearTimeout(resetHoldTimer);
+  resetHoldTimer = null;
+  resetBtn.classList.remove('holding');
+}
+
+resetBtn.addEventListener('pointerdown', () => {
+  endResetHold();
+  resetBtn.classList.add('holding');
+  resetHoldTimer = setTimeout(() => {
+    endResetHold();
+    resetOverlay.classList.remove('hidden');
+  }, RESET_HOLD_MS);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(type => resetBtn.addEventListener(type, endResetHold));
+resetBtn.addEventListener('contextmenu', e => e.preventDefault()); // long-press menu
+
+document.getElementById('reset-cancel-btn').addEventListener('click', () => {
+  resetOverlay.classList.add('hidden');
+});
+
+// Sound setting and the saved offline copy are left alone.
+function clearSavedGame() {
+  try {
+    let nestOn = false;
+    try { nestOn = JSON.parse(localStorage.getItem(NEST_SAVE_KEY))?.active === true; } catch (_) {}
+    [LEVEL_SAVE_KEY, OLD_SAVE_KEY, REWARD_SAVE_KEY, SEEN_KEY, DESIGN_SAVE_KEY, NEST_SAVE_KEY]
+      .forEach(key => localStorage.removeItem(key));
+    // once the nest is on it stays on
+    if (nestOn) localStorage.setItem(NEST_SAVE_KEY, JSON.stringify({ active: true, words: 0 }));
+  } catch (_) {}
+}
+
+// The one-time reset that comes with a new version (see content.js).
+const RESET_DONE_KEY = 'harpers-garden-reset-v1';
+
+function resetOnceIfNew() {
+  const id = CONTENT.resetOnce;
+  if (!id) return;
+  try {
+    if (localStorage.getItem(RESET_DONE_KEY) === id) return;
+    // Remember first: if this can't be saved, nothing is erased, rather
+    // than erasing on every launch.
+    localStorage.setItem(RESET_DONE_KEY, id);
+  } catch (_) {
+    return;
+  }
+  clearSavedGame();
+}
+
+document.getElementById('reset-confirm-btn').addEventListener('click', () => {
+  clearSavedGame();
+  location.reload();
+});
+
 // ── State machine ───────────────────────────────────────────
 // states: 'welcome' | 'playing' | 'won' | 'garden'
 let gameState = 'welcome';
@@ -2378,6 +2441,7 @@ window.addEventListener('orientationchange', resizeCanvas);
 resizeCanvas();
 
 // ── Boot ─────────────────────────────────────────────────────
+resetOnceIfNew(); // before anything saved is read
 loadMuteState();
 syncMuteButton();
 loadRewards();

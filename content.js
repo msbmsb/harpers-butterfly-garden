@@ -28,6 +28,11 @@ const CONTENT = {
     announcement: { id: 'nest-1', text: '🐛 Something new is in your garden!', opens: 'garden' },
   },
 
+  // Every device erases its saved game once when it first sees a new id
+  // here. Changing it erases her garden again, so leave it alone unless
+  // that is what you want.
+  resetOnce: 'expanded-1',
+
   splash: 'images/splash-screen.webp',
   // Start screen used during these months (1 = January) instead.
   winterSplash: {

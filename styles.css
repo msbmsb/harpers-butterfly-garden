@@ -660,6 +660,25 @@ body {
   .studio-box .big-btn { padding: 8px 20px; font-size: 0.95rem; }
 }
 
+.reset-btn {
+  display: block;
+  margin: 22px auto 0;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)) no-repeat left / 0% 100%;
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+}
+/* fills up while held; keep the time in step with RESET_HOLD_MS */
+.reset-btn.holding { background-size: 100% 100%; transition: background-size 3s linear; }
+.reset-warning { margin: 12px 0 20px; line-height: 1.6; }
+/* dark enough to hide How to Play underneath */
+#reset-overlay { background: rgba(20, 5, 50, 0.94); }
+
 /* ── The hatching ────────────────────────────────────────── */
 #hatch-overlay { background: radial-gradient(circle at 50% 40%, #7b3fc0, #23094a 75%); }
 .hatch-box {
